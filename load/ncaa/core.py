@@ -5,7 +5,10 @@ from __future__ import annotations
 import logging
 import re
 import time
-from urllib.parse import urljoin
+from collections.abc import Callable
+from contextlib import contextmanager
+from contextvars import ContextVar
+from urllib.parse import urlencode, urljoin
 
 import pandas as pd
 import requests
@@ -32,15 +35,48 @@ REQUEST_DELAY_SECONDS = 1.0
 _session = requests.Session()
 _session.headers.update(NCAA_HEADERS)
 
+# When set (e.g. by ncaa_playwright_fetch), all load.ncaa get() calls use the browser.
+_get_override: ContextVar[Callable[[str, dict[str, str] | None], str] | None] = ContextVar(
+    "ncaa_get_override", default=None
+)
+
 
 def get(path: str, params: dict[str, str] | None = None) -> str:
-    """GET a stats.ncaa.org page; returns HTML text. Respects delay."""
+    """GET a stats.ncaa.org page; returns HTML text.
+
+    Uses requests by default. Under ``ncaa_playwright_fetch()`` context, uses Playwright
+    (needed when Akamai blocks plain HTTP).
+    """
+    override = _get_override.get()
+    if override is not None:
+        return override(path, params)
+
     time.sleep(REQUEST_DELAY_SECONDS)
     url = urljoin(NCAA_BASE, path)
     log.debug("GET %s %s", url, params or "")
     resp = _session.get(url, params=params, timeout=30)
     resp.raise_for_status()
     return resp.text
+
+
+@contextmanager
+def ncaa_playwright_fetch(*, headless: bool = True):
+    """Use Playwright for all ``load.ncaa`` HTTP fetches (scoreboard, teams, box scores, etc.)."""
+    from load.ncaa.browser_fetch import browser_session
+
+    with browser_session(headless=headless) as get_html:
+
+        def impl(path: str, params: dict[str, str] | None = None) -> str:
+            url = urljoin(NCAA_BASE, path)
+            if params:
+                url = f"{url}?{urlencode(params)}"
+            return get_html(url)
+
+        token = _get_override.set(impl)
+        try:
+            yield
+        finally:
+            _get_override.reset(token)
 
 
 def soup(html: str) -> BeautifulSoup:

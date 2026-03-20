@@ -31,6 +31,16 @@ def main() -> int:
     parser.add_argument("--skip-games", action="store_true", help="Do not fetch game schedule")
     parser.add_argument("--skip-box-scores", action="store_true", help="Do not fetch player box scores")
     parser.add_argument("--use-team-schedules", action="store_true", help="Use team schedules (fallback)")
+    parser.add_argument(
+        "--no-playwright",
+        action="store_true",
+        help="Use plain HTTP (requests) only; default is Playwright to avoid Akamai blocks",
+    )
+    parser.add_argument(
+        "--playwright-visible",
+        action="store_true",
+        help="Show browser window (sometimes helps bot detection; default is headless)",
+    )
     parser.add_argument("--limit", type=int, default=None, metavar="N", help="Cap games for testing")
     parser.add_argument("-v", "--verbose", action="store_true", help="Enable debug logging")
     args = parser.parse_args()
@@ -55,6 +65,8 @@ def main() -> int:
                 include_box_scores=not args.skip_box_scores,
                 use_team_schedules=args.use_team_schedules,
                 limit=args.limit,
+                use_playwright=not args.no_playwright,
+                playwright_headless=not args.playwright_visible,
             )
             warehouse.write_duckdb_for_season(con, tables, season=season, source="ncaa", season_type=None)
     finally:

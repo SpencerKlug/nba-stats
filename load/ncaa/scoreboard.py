@@ -60,6 +60,15 @@ def parse_scoreboard_to_games(html: str) -> pd.DataFrame:
     return df
 
 
+def contest_ids_from_scoreboard_table(html: str) -> list[str]:
+    """Contest IDs in scoreboard table row order (avoids nav/footer links on the page)."""
+    games_df = parse_scoreboard_to_games(html)
+    if not games_df.empty and "contest_id" in games_df.columns:
+        out = games_df["contest_id"].dropna().astype(str).tolist()
+        return [c for c in out if c]
+    return []
+
+
 def load_game_list(
     season: str,
     division: str = DIVISION_I,
@@ -79,21 +88,22 @@ def load_game_list(
             academic_year=academic_year,
         )
         games_df = parse_scoreboard_to_games(html)
-        contest_ids = parse_contest_ids_from_html(html)
+        contest_ids = contest_ids_from_scoreboard_table(html)
+        if not contest_ids:
+            contest_ids = parse_contest_ids_from_html(html)
         if contest_ids:
             if not games_df.empty:
                 games_df = utils.normalize_columns(games_df)
-                games_df["season"] = season
-                games_df["division"] = division
-                games_df["sport_code"] = sport_code
+            else:
+                games_df = pd.DataFrame({"contest_id": contest_ids})
+            games_df["season"] = season
+            games_df["division"] = division
+            games_df["sport_code"] = sport_code
             if limit:
                 contest_ids = contest_ids[:limit]
-                if not games_df.empty:
-                    games_df = games_df.head(limit)
+                games_df = games_df.head(limit)
             log.info("  schedule: %d games from scoreboard", len(contest_ids))
-            return (
-                games_df if not games_df.empty else pd.DataFrame({"contest_id": contest_ids})
-            ), contest_ids
+            return games_df, contest_ids
 
     teams = ncaa_team_list.load_team_list(season=season, division=division)
     if teams.empty or "team_id" not in teams.columns:

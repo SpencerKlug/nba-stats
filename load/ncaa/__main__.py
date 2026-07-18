@@ -30,7 +30,11 @@ def main() -> int:
     parser.add_argument("--skip-team-list", action="store_true", help="Do not fetch team list")
     parser.add_argument("--skip-games", action="store_true", help="Do not fetch game schedule")
     parser.add_argument("--skip-box-scores", action="store_true", help="Do not fetch player box scores")
-    parser.add_argument("--use-team-schedules", action="store_true", help="Use team schedules (fallback)")
+    parser.add_argument(
+        "--scoreboard-day",
+        action="store_true",
+        help="Use only the daily scoreboard (one day of games). Default is full season via each team's schedule.",
+    )
     parser.add_argument(
         "--no-playwright",
         action="store_true",
@@ -63,7 +67,7 @@ def main() -> int:
                 include_team_list=not args.skip_team_list,
                 include_games=not args.skip_games,
                 include_box_scores=not args.skip_box_scores,
-                use_team_schedules=args.use_team_schedules,
+                use_team_schedules=not args.scoreboard_day,
                 limit=args.limit,
                 use_playwright=not args.no_playwright,
                 playwright_headless=not args.playwright_visible,

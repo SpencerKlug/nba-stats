@@ -60,7 +60,7 @@ def load_ncaa_mbb_season(
     include_team_list: bool = True,
     include_games: bool = True,
     include_box_scores: bool = True,
-    use_team_schedules: bool = False,
+    use_team_schedules: bool = True,
     limit: int | None = None,
     use_playwright: bool | None = None,
     *,
@@ -72,6 +72,9 @@ def load_ncaa_mbb_season(
         use_playwright: If True (default), use Playwright for all NCAA HTTP requests.
             Plain ``requests`` are often blocked by Akamai; ncaa2 uses this approach.
             Set False to use requests only, or set env ``NCAA_USE_PLAYWRIGHT=0``.
+        use_team_schedules: If True (default), build the game list by scraping each
+            team's schedule (full season). If False, use the scoreboard page only
+            (**one day** of games).
         playwright_headless: Passed to the browser (False can help stubborn bot checks).
     """
     if use_playwright is None:
@@ -81,15 +84,15 @@ def load_ncaa_mbb_season(
             "yes",
         )
 
-    kwargs = dict(
-        season=season,
-        division=division,
-        include_team_list=include_team_list,
-        include_games=include_games,
-        include_box_scores=include_box_scores,
-        use_team_schedules=use_team_schedules,
-        limit=limit,
-    )
+    kwargs = {
+        "season": season,
+        "division": division,
+        "include_team_list": include_team_list,
+        "include_games": include_games,
+        "include_box_scores": include_box_scores,
+        "use_team_schedules": use_team_schedules,
+        "limit": limit,
+    }
 
     if use_playwright:
         with ncaa_playwright_fetch(headless=playwright_headless):

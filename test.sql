@@ -1,32 +1,22 @@
-select player_id, player
-from raw.team_rosters
-where school ilike '%Gonzaga%'
-group by player_id, player
-;
+-- Standings
+SELECT *
+FROM main_marts.fact_standings
+ORDER BY conference, conf_rank;
 
-select *
-from raw.team_game_logs;
+-- Scoring leaders
+SELECT player, team, g, pts, trb, ast
+FROM main_marts.fact_player_per_game
+WHERE season = '2026' AND g >= 50
+ORDER BY pts DESC
+LIMIT 20;
 
-select *
-from main_intermediate.int_game_schedule;
+-- Raw team game logs
+SELECT *
+FROM bronze.nba.team_game_logs
+LIMIT 20;
 
-select 
-  gs.game_id,
-  gs.game_date,arena_name,
-  gs.home_team_id,
-  t.team_name as home_team_name,
-  t2.team_name as visitor_team_name,
-  gs.visitor_team_id
-from main_intermediate.int_game_schedule as gs
-left join main_intermediate.int_teams as t
-  on gs.home_team_id = t.team_id
-left join main_intermediate.int_teams as t2
-  on gs.visitor_team_id = t2.team_id
-;
-
-select *
-from main_marts.fact_player_per_game;
-;
-
-select *
-from ncaa.schedule;
+-- Raw player game logs
+SELECT *
+FROM bronze.nba.player_game_logs
+WHERE player = 'Luka Dončić'
+ORDER BY game_date;

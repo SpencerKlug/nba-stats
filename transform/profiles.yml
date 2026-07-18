@@ -1,14 +1,28 @@
-# Run from project root so load and dbt use the same DB:
-#   python -m load.load_warehouse --season 2026   # writes to warehouse.duckdb
+# Run from project root so relative DuckDB paths resolve consistently:
+#   python -m load.nba --season 2026
 #   DBT_PROFILES_DIR=transform dbt build --project-dir transform
-# Path is relative to current working directory (project root).
+#
+# Bronze contains raw source data, silver contains cleaned/intermediate models,
+# and gold contains marts. dbt connects to gold and attaches the other layers.
 
 nba_warehouse:
   target: dev
   outputs:
     dev:
       type: duckdb
-      path: "warehouse.duckdb"
+      path: "gold.duckdb"
+      attach:
+        - path: "bronze.duckdb"
+          alias: bronze
+          read_only: true
+        - path: "silver.duckdb"
+          alias: silver
     prod:
       type: duckdb
-      path: "warehouse.duckdb"
+      path: "gold.duckdb"
+      attach:
+        - path: "bronze.duckdb"
+          alias: bronze
+          read_only: true
+        - path: "silver.duckdb"
+          alias: silver

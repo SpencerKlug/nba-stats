@@ -114,10 +114,7 @@ def table_to_df(soup_obj: BeautifulSoup, table_selector: str = "table") -> pd.Da
         headers = headers + [f"col_{i}" for i in range(len(headers), ncols)]
     else:
         headers = headers[:ncols]
-    data = [
-        row + [""] * (ncols - len(row)) if len(row) < ncols else row[:ncols]
-        for row in data
-    ]
+    data = [row + [""] * (ncols - len(row)) if len(row) < ncols else row[:ncols] for row in data]
     return pd.DataFrame(data, columns=headers)
 
 

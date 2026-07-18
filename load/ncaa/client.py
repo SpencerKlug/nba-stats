@@ -7,7 +7,7 @@ no public JSON API.
 Page-specific logic lives in:
   - core: session, HTTP, table/link helpers, constants
   - team_list: /team/inst_team_list
-  - team_season: /team/index (schedule)
+  - team_season: /teams/{id} (full-season schedule; query academic_year)
   - roster: /team/roster
   - scoreboard: /contests/scoreboards
   - box_score: /contests/{id}/box_score

@@ -18,9 +18,7 @@ def get_box_score_page(contest_id: str) -> str:
     return get(f"/contests/{contest_id}/box_score")
 
 
-def parse_box_score_game_info(
-    html: str, contest_id: str
-) -> dict[str, str | int | None]:
+def parse_box_score_game_info(html: str, contest_id: str) -> dict[str, str | int | None]:
     """Parse game metadata (date, teams, scores) from box score page header."""
     s = soup(html)
     info: dict[str, str | int | None] = {
@@ -37,9 +35,7 @@ def parse_box_score_game_info(
             date_part, score_part = text.split("-", 1)
             info["game_date"] = date_part.strip()
             text = score_part.strip()
-        m = re.search(
-            r"([\w\s\.\'\-\&]+)\s+(\d+)\s*,\s*([\w\s\.\'\-\&]+)\s+(\d+)", text
-        )
+        m = re.search(r"([\w\s\.\'\-\&]+)\s+(\d+)\s*,\s*([\w\s\.\'\-\&]+)\s+(\d+)", text)
         if m:
             info["away_team"] = m.group(1).strip()
             info["away_score"] = int(m.group(2))
@@ -59,18 +55,12 @@ def parse_box_score_player_stats(html: str, contest_id: str) -> pd.DataFrame:
             continue
         header_cells = rows[0].find_all(["th", "td"])
         headers = [c.get_text(strip=True) for c in header_cells]
-        if not any(
-            h.upper() in ("MIN", "PTS", "REB", "FG", "FGM", "FGA") for h in headers
-        ):
+        if not any(h.upper() in ("MIN", "PTS", "REB", "FG", "FGM", "FGA") for h in headers):
             continue
         team_name = ""
         for el in [table] + list(table.parents):
             prev = el.find_previous(["h2", "h3", "h4"])
-            if (
-                prev
-                and prev.get_text(strip=True)
-                and len(prev.get_text(strip=True)) < 80
-            ):
+            if prev and prev.get_text(strip=True) and len(prev.get_text(strip=True)) < 80:
                 team_name = prev.get_text(strip=True)
                 break
 
@@ -109,6 +99,7 @@ def load_player_box_scores_and_schedule(
     log.info("Loading NCAA box scores and schedule for %d games", len(contest_ids))
     player_frames: list[pd.DataFrame] = []
     game_rows: list[dict] = []
+    logged_first_box_sample = False
     for i, cid in enumerate(contest_ids):
         try:
             html = get_box_score_page(cid)
@@ -119,6 +110,21 @@ def load_player_box_scores_and_schedule(
             info = parse_box_score_game_info(html, cid)
             info["season"] = season
             game_rows.append(info)
+            if not logged_first_box_sample:
+                logged_first_box_sample = True
+                log.info(
+                    "  box_score extract sample contest_id=%s game_info=%s",
+                    cid,
+                    info,
+                )
+                if not df.empty:
+                    sample = df.iloc[0].to_dict()
+                    log.info(
+                        "  box_score extract sample player row (1st): %s",
+                        sample,
+                    )
+                else:
+                    log.info("  box_score extract sample: no player stat rows parsed for this game")
         except Exception as e:
             log.warning("box score contest_id=%s: %s", cid, e)
         if (i + 1) % 50 == 0:
@@ -133,14 +139,30 @@ def load_player_box_scores_and_schedule(
         if player_frames
         else pd.DataFrame()
     )
-    schedule_df = (
-        utils.normalize_columns(pd.DataFrame(game_rows))
-        if game_rows
-        else pd.DataFrame()
-    )
+    schedule_df = utils.normalize_columns(pd.DataFrame(game_rows)) if game_rows else pd.DataFrame()
     log.info(
         "  player_box_scores: %d rows, schedule: %d games",
         len(player_df),
         len(schedule_df),
     )
+    if not schedule_df.empty:
+        try:
+            log.info(
+                "  box_score schedule_df sample (first 2 games): %s",
+                schedule_df.head(2).to_dict("records"),
+            )
+        except Exception as e:
+            log.debug("schedule_df sample log failed: %s", e)
+    if not player_df.empty:
+        log.info(
+            "  player_box_scores columns (first 15): %s",
+            list(player_df.columns)[:15],
+        )
+        try:
+            log.info(
+                "  player_box_scores sample row (first): %s",
+                player_df.iloc[0].to_dict(),
+            )
+        except Exception as e:
+            log.debug("player_df sample log failed: %s", e)
     return player_df, schedule_df

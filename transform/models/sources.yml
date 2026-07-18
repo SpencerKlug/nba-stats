@@ -2,8 +2,9 @@ version: 2
 
 sources:
   - name: raw
-    description: Raw tables loaded by load (stats.nba.com API -> DuckDB)
-    schema: raw
+    description: Raw NBA tables loaded from stats.nba.com into the bronze DuckDB database
+    database: bronze
+    schema: nba
     tables:
       - name: team_game_logs
         description: One row per team per game from leaguegamelog (PlayerOrTeam=T)

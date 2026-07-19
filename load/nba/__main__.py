@@ -33,8 +33,26 @@ def main() -> int:
         help="NBA API season type",
     )
     parser.add_argument("--db", default="bronze.duckdb", help="Path to bronze DuckDB (or dir containing bronze/silver/gold.duckdb)")
-    parser.add_argument("--s3-bucket", default=os.environ.get("NBA_S3_BUCKET"), help="S3 bucket")
-    parser.add_argument("--s3-prefix", default=os.environ.get("NBA_S3_PREFIX", "nba"), help="S3 prefix")
+    parser.add_argument(
+        "--s3-bucket",
+        default=os.environ.get("NBA_S3_BUCKET", "nba-talk-to-data"),
+        help="S3 bucket (default: nba-talk-to-data)",
+    )
+    parser.add_argument(
+        "--s3-prefix",
+        default=os.environ.get("NBA_S3_PREFIX", "parquet"),
+        help="S3 prefix for Parquet data",
+    )
+    parser.add_argument(
+        "--s3-region",
+        default=os.environ.get("NBA_S3_REGION", "us-west-2"),
+        help="AWS region containing the S3 bucket",
+    )
+    parser.add_argument(
+        "--s3-duckdb-prefix",
+        default=os.environ.get("NBA_S3_DUCKDB_PREFIX", "duckdb"),
+        help="S3 prefix for DuckDB database files",
+    )
     parser.add_argument("-v", "--verbose", action="store_true", help="Enable debug logging")
     parser.add_argument("--limit", type=int, default=None, metavar="N", help="Test mode: limit API calls")
     parser.add_argument("--skip-lineups", action="store_true", default=True, help="Skip lineup endpoints")
@@ -71,9 +89,13 @@ def main() -> int:
                     con, tables, season=season, source="nba", season_type=args.season_type
                 )
             else:
-                def on_flush(tables: dict) -> None:
+                def on_flush(tables: dict, season_to_write: str = season) -> None:
                     warehouse.write_duckdb_for_season(
-                        con, tables, season=season, source="nba", season_type=args.season_type
+                        con,
+                        tables,
+                        season=season_to_write,
+                        source="nba",
+                        season_type=args.season_type,
                     )
                 fetch.load_all_raw(
                     season=season,
@@ -87,7 +109,13 @@ def main() -> int:
         log.info("DuckDB connection closed")
 
     if args.s3_bucket:
-        aws.export_to_s3(args.db, args.s3_bucket, args.s3_prefix)
+        aws.export_to_s3(
+            args.db,
+            args.s3_bucket,
+            args.s3_prefix,
+            region=args.s3_region,
+            duckdb_prefix=args.s3_duckdb_prefix,
+        )
     else:
         log.info("Skipping S3 (set --s3-bucket or NBA_S3_BUCKET to export)")
 

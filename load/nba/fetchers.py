@@ -49,6 +49,11 @@ def _game_date_for_api(d: str) -> str:
         return str(d)
 
 
+def _concat_non_empty(frames: list[pd.DataFrame]) -> pd.DataFrame:
+    non_empty = [frame for frame in frames if not frame.empty]
+    return pd.concat(non_empty, ignore_index=True) if non_empty else pd.DataFrame()
+
+
 @dataclass
 class FetchContext:
     season: str
@@ -145,8 +150,8 @@ async def fetch_rosters_schedule(
         asyncio.gather(*roster_list),
         asyncio.gather(*sched_list),
     )
-    rosters = pd.concat([d for d in roster_dfs if not d.empty], ignore_index=True) if roster_dfs else pd.DataFrame()
-    schedule = pd.concat([d for d in sched_dfs if not d.empty], ignore_index=True) if sched_dfs else pd.DataFrame()
+    rosters = _concat_non_empty(roster_dfs)
+    schedule = _concat_non_empty(sched_dfs)
     if not schedule.empty:
         schedule = schedule.drop_duplicates(subset=["game_id"])
     log.info("  team_rosters=%d, schedule=%d games", len(rosters), len(schedule))

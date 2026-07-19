@@ -4,7 +4,7 @@ Raw NBA data from the `stats.nba.com` API is loaded into a three-layer **DuckDB*
 
 ## Architecture
 
-- **Load / bronze**: Python pulls 16 raw NBA datasets into `bronze.duckdb` under the `nba` schema. Optionally exports them to S3 as Parquet.
+- **Load / bronze**: Python pulls 16 raw NBA datasets into `bronze.duckdb` under the `nba` schema, then uploads Parquet data and all three DuckDB files to S3.
 - **Transform / silver**: dbt builds staging and intermediate models in `silver.duckdb`.
 - **Marts / gold**: dbt builds standings, per-game stats, and dimensions in `gold.duckdb`.
 
@@ -30,11 +30,10 @@ python -m load.nba --season 2026 --dataset team_game_logs
 # Custom directory containing bronze/silver/gold.duckdb
 python -m load.nba --season 2026 --db path/to/data/
 
-# Export to S3 (uses AWS credentials from env or ~/.aws/credentials)
-export NBA_S3_BUCKET=your-bucket
-export AWS_ACCESS_KEY_ID=...   # if not using default profile
-export AWS_SECRET_ACCESS_KEY=...
-python -m load.nba --season 2026 --s3-bucket your-bucket --s3-prefix nba
+# S3 defaults to nba-talk-to-data in us-west-2. Override if needed:
+export NBA_S3_BUCKET=another-bucket
+export NBA_S3_REGION=us-east-1
+python -m load.nba --season 2026
 ```
 
 Backfill a season range (inclusive):
@@ -105,8 +104,18 @@ An MCP server lets you query the warehouse from **ChatGPT** via natural language
 
 ## Saving data in AWS
 
-- **Option A – Load exports to S3**: Use `--s3-bucket` and `--s3-prefix` (or `NBA_S3_BUCKET` / `NBA_S3_PREFIX`). Load writes Parquet files below `s3://<bucket>/<prefix>/nba/`.
-- **Option B – Local DuckDB only**: Keep the three DuckDB files local and back them up or sync them to S3 yourself.
+After each successful NBA load, the pipeline uses your AWS profile or EC2 IAM role
+to overwrite:
+
+- `s3://nba-talk-to-data/parquet/nba/*.parquet`
+- `s3://nba-talk-to-data/parquet/ncaa/*.parquet` when NCAA tables exist
+- `s3://nba-talk-to-data/duckdb/bronze.duckdb`
+- `s3://nba-talk-to-data/duckdb/silver.duckdb`
+- `s3://nba-talk-to-data/duckdb/gold.duckdb`
+
+The AWS CLI must be installed because it uploads the DuckDB database files.
+Override the defaults with `NBA_S3_BUCKET`, `NBA_S3_REGION`,
+`NBA_S3_PREFIX`, and `NBA_S3_DUCKDB_PREFIX`, or their corresponding CLI flags.
 
 ## Project layout
 
@@ -117,7 +126,7 @@ nba-stats/
 │   ├── nba/                 # NBA API client, fetchers, models, and CLI
 │   ├── load_warehouse.py    # Backward-compatible alias for `python -m load.nba`
 │   └── modules/
-│       ├── aws.py           # S3 export (Parquet)
+│       ├── aws.py           # S3 export (Parquet and DuckDB files)
 │       ├── utils.py         # to_snake_case, normalize_columns, season_to_label, resolve_seasons
 │       └── warehouse.py     # Bronze DuckDB initialization and season upserts
 ├── transform/

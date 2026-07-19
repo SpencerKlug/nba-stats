@@ -13,7 +13,7 @@ class Endpoint(str, Enum):
     LEAGUE_GAME_LOG = "leaguegamelog"
     COMMON_ALL_PLAYERS = "commonallplayers"
     COMMON_TEAM_ROSTER = "commonteamroster"
-    SCOREBOARD = "scoreboardv3"
+    SCOREBOARD = "scoreboardv2"
     COMMON_TEAM_YEARS = "commonteamyears"
     DRAFT_HISTORY = "drafthistory"
     COMMON_PLAYOFF_SERIES = "commonplayoffseries"

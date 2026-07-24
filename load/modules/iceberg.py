@@ -1,10 +1,10 @@
-"""Iceberg on S3: publish bronze DuckDB tables as Iceberg tables in the AWS Glue catalog.
+"""Iceberg on S3: bronze and mart tables in the AWS Glue catalog.
 
 Each bronze schema (nba, ncaa) maps to a Glue database of the same name, and each
-bronze table becomes an Iceberg table underneath the warehouse prefix on S3.
+table lives under the warehouse prefix on S3. Durable storage is Iceberg.
+DuckDB is used only as a query engine (attach the Glue catalog).
 
-Write semantics mirror `warehouse.upsert_bronze_table` so the lake stays consistent
-with the DuckDB warehouse:
+Write semantics for season loads:
   - tables with season + season_type: overwrite just that (season, season_type)
   - tables with season only: overwrite just that season
   - tables with neither (ncaa.teams): full replace
@@ -151,8 +151,12 @@ def _ensure_table(
     table_name: str,
     arrow_schema: pa.Schema,
     location: str,
+    partition_cols: list[str] | None = None,
 ) -> Table:
-    """Load the Iceberg table, creating it (partitioned by season) when missing."""
+    """Load the Iceberg table, creating it when missing.
+
+    Partition columns default to the season/season_type columns that loads overwrite.
+    """
     from pyiceberg.exceptions import NoSuchTableError
 
     identifier = f"{namespace}.{table_name}"
@@ -167,13 +171,29 @@ def _ensure_table(
         location=location,
         properties=TABLE_PROPERTIES,
     )
-    partition_cols = _partition_columns(list(arrow_schema.names))
+    if partition_cols is None:
+        partition_cols = _partition_columns(list(arrow_schema.names))
     if partition_cols:
         with table.update_spec() as update:
             for col in partition_cols:
                 update.add_identity(col)
     log.info("Created Iceberg table %s (partitioned by %s)", identifier, partition_cols or "nothing")
     return table
+
+
+def _overwrite(table: Table, arrow_table: pa.Table, predicate: Any) -> None:
+    """Replace the rows matching predicate, ignoring the empty-delete warning.
+
+    PyIceberg warns when the delete half of an overwrite matches nothing, which is
+    the normal case for a table or partition that does not exist yet.
+    """
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", message="Delete operation did not match any records"
+        )
+        table.overwrite(arrow_table, overwrite_filter=predicate)
 
 
 def _align_to_table(arrow_table: pa.Table, table: Table) -> pa.Table:
@@ -207,111 +227,53 @@ def _overwrite_filter(
     return EqualTo("season", season)
 
 
-def publish_bronze(
-    db_path: str,
-    bucket: str,
+def upsert_dataframe(
+    df: Any,
     *,
+    namespace: str,
+    table_name: str,
+    bucket: str,
     region: str = "us-west-2",
     warehouse_prefix: str = "iceberg",
     season: str | None = None,
     season_type: str | None = None,
-    schemas: tuple[str, ...] = BRONZE_SCHEMAS,
-    only_table: str | None = None,
-) -> None:
-    """Publish bronze DuckDB tables to Iceberg tables in Glue.
+    catalog: GlueCatalog | None = None,
+) -> int:
+    """Upsert a pandas DataFrame into an Iceberg table, creating it if needed.
 
-    With season=None every table is fully replaced (use for the initial backfill).
-    With a season, only that season's slice is overwritten, matching the DuckDB upsert.
+    Season-scoped overwrite matches the load pipeline's season-idempotent semantics.
+    Pass season=None (or a full-replace table) to replace the whole table.
 
     Args:
-        db_path: Path to the bronze DuckDB file or its directory.
+        df: Pandas DataFrame to write.
+        namespace: Glue database name (e.g. nba).
+        table_name: Iceberg table name.
         bucket: S3 bucket holding the Iceberg warehouse.
         region: AWS region for Glue and S3.
         warehouse_prefix: Key prefix for the warehouse root.
-        season: Season to overwrite, or None for a full replace of each table.
+        season: Season to overwrite, or None for a full replace.
         season_type: NBA season type paired with season.
-        schemas: Bronze schemas to publish.
-        only_table: Publish just this table name when set.
+        catalog: Existing catalog to reuse instead of building one.
 
     Returns:
-        None
+        Number of rows written.
     """
-    import duckdb
+    import pyarrow as pa_
 
-    from load.modules.warehouse import _bronze_path
+    if df is None or len(df) == 0:
+        return 0
 
+    arrow_table = pa_.Table.from_pandas(df, preserve_index=False)
     root = _warehouse_root(bucket, warehouse_prefix)
-    log.info("Publishing Iceberg tables to %s (region=%s)", root, region)
-    catalog = build_catalog(bucket, region=region, warehouse_prefix=warehouse_prefix)
-
-    con = duckdb.connect(str(_bronze_path(db_path)), read_only=True)
-    try:
-        for schema in schemas:
-            tables = [
-                name
-                for (name,) in con.execute(
-                    """
-                    SELECT table_name FROM information_schema.tables
-                    WHERE table_schema = ? ORDER BY table_name
-                    """,
-                    [schema],
-                ).fetchall()
-                if only_table is None or name == only_table
-            ]
-            if not tables:
-                continue
-            _ensure_namespace(catalog, schema, f"{root}/{schema}")
-            for table_name in tables:
-                _publish_one(
-                    con,
-                    catalog,
-                    schema=schema,
-                    table_name=table_name,
-                    location=f"{root}/{schema}/{table_name}",
-                    season=season,
-                    season_type=season_type,
-                )
-    finally:
-        con.close()
-    log.info("Iceberg publish complete")
-
-
-def _publish_one(
-    con: duckdb.DuckDBPyConnection,
-    catalog: GlueCatalog,
-    *,
-    schema: str,
-    table_name: str,
-    location: str,
-    season: str | None,
-    season_type: str | None,
-) -> None:
-    """Create/evolve one Iceberg table and write the relevant slice of bronze data."""
-    full_replace = (schema, table_name) in FULL_REPLACE_TABLES
-    columns = [
-        name
-        for (name,) in con.execute(
-            """
-            SELECT column_name FROM information_schema.columns
-            WHERE table_schema = ? AND table_name = ?
-            """,
-            [schema, table_name],
-        ).fetchall()
-    ]
-
-    query = f'SELECT * FROM "{schema}"."{table_name}"'
-    params: list[str] = []
-    if season is not None and not full_replace and "season" in columns:
-        query += " WHERE season = ?"
-        params.append(season)
-        if "season_type" in columns and season_type is not None:
-            query += " AND season_type = ?"
-            params.append(season_type)
-    arrow_table = con.execute(query, params).fetch_arrow_table()
-
-    table = _ensure_table(catalog, schema, table_name, arrow_table.schema, location)
+    catalog = catalog or build_catalog(
+        bucket, region=region, warehouse_prefix=warehouse_prefix
+    )
+    _ensure_namespace(catalog, namespace, f"{root}/{namespace}")
+    location = f"{root}/{namespace}/{table_name}"
+    table = _ensure_table(catalog, namespace, table_name, arrow_table.schema, location)
     aligned = _align_to_table(arrow_table, table)
 
+    full_replace = (namespace, table_name) in FULL_REPLACE_TABLES
     if full_replace or season is None:
         from pyiceberg.expressions import AlwaysTrue
 
@@ -319,5 +281,55 @@ def _publish_one(
     else:
         predicate = _overwrite_filter(list(aligned.column_names), season, season_type)
 
-    table.overwrite(aligned, overwrite_filter=predicate)
-    log.info("  %s.%s -> %d rows", schema, table_name, aligned.num_rows)
+    _overwrite(table, aligned, predicate)
+    return aligned.num_rows
+
+
+def publish_arrow(
+    arrow_table: pa.Table,
+    *,
+    namespace: str,
+    table_name: str,
+    bucket: str,
+    region: str = "us-west-2",
+    warehouse_prefix: str = "iceberg",
+    partition_by: list[str] | None = None,
+    catalog: GlueCatalog | None = None,
+) -> int:
+    """Replace an Iceberg table's contents with an Arrow table, creating it if needed.
+
+    Used by the dbt plugin to materialize models, so a dbt model becomes an
+    Iceberg table in Glue rather than only a local DuckDB relation.
+
+    Args:
+        arrow_table: Data to write.
+        namespace: Glue database name.
+        table_name: Iceberg table name.
+        bucket: S3 bucket holding the Iceberg warehouse.
+        region: AWS region for Glue and S3.
+        warehouse_prefix: Key prefix for the warehouse root.
+        partition_by: Partition columns; defaults to season/season_type when present.
+        catalog: Existing catalog to reuse instead of building one.
+
+    Returns:
+        Number of rows written.
+    """
+    from pyiceberg.expressions import AlwaysTrue
+
+    root = _warehouse_root(bucket, warehouse_prefix)
+    catalog = catalog or build_catalog(
+        bucket, region=region, warehouse_prefix=warehouse_prefix
+    )
+    _ensure_namespace(catalog, namespace, f"{root}/{namespace}")
+    table = _ensure_table(
+        catalog,
+        namespace,
+        table_name,
+        arrow_table.schema,
+        f"{root}/{namespace}/{table_name}",
+        partition_cols=partition_by,
+    )
+    aligned = _align_to_table(arrow_table, table)
+    _overwrite(table, aligned, AlwaysTrue())
+    return aligned.num_rows
+

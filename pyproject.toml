@@ -1,7 +1,7 @@
 [project]
 name = "nba-stats"
 version = "0.1.0"
-description = "NBA stats load (stats.nba.com) → DuckDB → dbt"
+description = "NBA stats load (stats.nba.com) → Iceberg on S3 → dbt"
 readme = "README.md"
 requires-python = ">=3.10"
 

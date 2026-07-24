@@ -1,5 +1,5 @@
-# dbt project for NBA warehouse (DuckDB)
-# Run from repo root: DBT_PROFILES_DIR=transform dbt run
+# dbt project for NBA warehouse (Iceberg on S3 via Glue)
+# Run from repo root: DBT_PROFILES_DIR=transform dbt build --project-dir transform
 
 name: 'nba_warehouse'
 version: '1.0.0'
@@ -25,3 +25,7 @@ models:
       +schema: intermediate
     marts:
       +schema: marts
+      # Marts are published to Iceberg tables in Glue (nba_marts) via the
+      # load.modules.dbt_iceberg plugin. Staging/intermediate stay as in-memory views.
+      +materialized: external
+      +plugin: iceberg_glue

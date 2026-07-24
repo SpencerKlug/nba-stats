@@ -1,16 +1,43 @@
-# Run from project root so relative DuckDB paths resolve consistently:
+# Run from project root so relative paths and the load package resolve:
 #   python -m load.nba --season 2026
 #   DBT_PROFILES_DIR=transform dbt build --project-dir transform
 #
-# dbt connects directly to bronze.duckdb, which contains raw nba.* tables
-# plus dbt-built staging, intermediate, and marts schemas.
+# DuckDB is in-memory compute only. Sources and marts live as Iceberg tables
+# in the AWS Glue catalog (databases nba and nba_marts).
 
 nba_warehouse:
-  target: dev
+  target: iceberg
   outputs:
-    dev:
+    iceberg:
       type: duckdb
-      path: "bronze.duckdb"
-    prod:
-      type: duckdb
-      path: "bronze.duckdb"
+      path: ":memory:"
+      extensions:
+        - httpfs
+        - iceberg
+      secrets:
+        - type: s3
+          provider: credential_chain
+          region: us-west-2
+      # DuckDB reads the Glue Iceberg catalog; writes go through the plugin below
+      # because the Glue Iceberg REST endpoint rejects DDL from DuckDB.
+      attach:
+        - path: "188551133114"
+          alias: glue_cat
+          type: iceberg
+          read_only: true
+          options:
+            endpoint_type: glue
+      # Scratch Parquet that the external materialization writes before the plugin
+      # publishes it to Iceberg.
+      external_root: "s3://nba-talk-to-data/_dbt_scratch"
+      # Makes the repo-root `load` package importable by the plugin below.
+      module_paths:
+        - "."
+      plugins:
+        - module: load.modules.dbt_iceberg
+          alias: iceberg_glue
+          config:
+            bucket: nba-talk-to-data
+            region: us-west-2
+            warehouse_prefix: iceberg
+            namespace: nba_marts

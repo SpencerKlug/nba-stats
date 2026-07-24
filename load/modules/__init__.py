@@ -1,1 +1,1 @@
-"""Reusable load pipeline modules: utils, warehouse, AWS export."""
+"""Reusable load pipeline modules: utils, Iceberg warehouse."""

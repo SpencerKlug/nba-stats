@@ -1,1 +1,1 @@
-# Ingest pipeline for NBA raw data → DuckDB (+ optional S3)
+# Ingest pipeline for NBA/NCAA raw data → Iceberg on S3

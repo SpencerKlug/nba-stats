@@ -40,7 +40,11 @@ ranked as (
         w.losses,
         w.w_l_pct,
         c.conference,
-        row_number() over (partition by c.conference order by w.wins desc, w.losses asc) as conf_rank
+        -- team breaks ties so ranks are stable across runs; teams level on
+        -- wins and losses would otherwise be ordered arbitrarily.
+        row_number() over (
+            partition by c.conference order by w.wins desc, w.losses asc, w.team asc
+        ) as conf_rank
     from with_pct w
     join conference c using (team)
 ),

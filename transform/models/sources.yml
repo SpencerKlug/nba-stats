@@ -2,7 +2,10 @@ version: 2
 
 sources:
   - name: raw
-    description: Raw NBA tables loaded from stats.nba.com into bronze.duckdb
+    description: >
+      Raw NBA tables loaded from stats.nba.com into Iceberg tables in the AWS Glue
+      catalog (database nba).
+    database: glue_cat
     schema: nba
     tables:
       - name: team_game_logs

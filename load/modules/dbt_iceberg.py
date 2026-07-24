@@ -1,9 +1,13 @@
-"""dbt-duckdb plugin that materializes models as Iceberg tables in the AWS Glue catalog.
+"""dbt-duckdb plugin that materializes models as Iceberg tables in AWS Glue.
 
 DuckDB can read the Glue Iceberg catalog but cannot write to it, so dbt models are
 published through PyIceberg instead. The `external` materialization writes the model
 to Parquet, then calls this plugin's `store()`, which loads that Parquet into an
 Iceberg table.
+
+Glue databases are named ``{layer}_{domain}`` (e.g. ``silver_games``, ``gold_standings``)
+because Glue only supports single-level namespaces. Set ``iceberg_layer`` on the model
+(``silver`` or ``gold``); the dbt schema becomes the domain.
 
 Registered in transform/profiles.yml:
 
@@ -13,9 +17,6 @@ Registered in transform/profiles.yml:
         config:
           bucket: nba-talk-to-data
           region: us-west-2
-
-Per-model overrides (`iceberg_namespace`, `iceberg_table`, `partition_by`) may be set
-in a model's `config()` block.
 """
 
 from __future__ import annotations
@@ -31,8 +32,7 @@ DEFAULT_BUCKET = "nba-talk-to-data"
 DEFAULT_REGION = "us-west-2"
 DEFAULT_WAREHOUSE_PREFIX = "iceberg"
 
-# dbt schemas are prefixed by the DuckDB database name (e.g. main_marts); the Glue
-# database should just be the layer.
+# dbt schemas are prefixed by the DuckDB database name (e.g. main_games).
 SCHEMA_PREFIX = "main_"
 
 
@@ -43,7 +43,6 @@ class Plugin(BasePlugin):
         self._bucket = config.get("bucket", DEFAULT_BUCKET)
         self._region = config.get("region", DEFAULT_REGION)
         self._warehouse_prefix = config.get("warehouse_prefix", DEFAULT_WAREHOUSE_PREFIX)
-        self._namespace_override = config.get("namespace")
         self._catalog = None
 
     def _get_catalog(self):
@@ -58,13 +57,18 @@ class Plugin(BasePlugin):
         return self._catalog
 
     def _namespace(self, target_config: TargetConfig) -> str:
+        from load.modules import iceberg
+
         configured = target_config.config.get("iceberg_namespace")
         if configured:
             return configured
-        if self._namespace_override:
-            return self._namespace_override
+
+        layer = (target_config.config.get("iceberg_layer") or "gold").lower()
         schema = target_config.relation.schema or "main"
-        return schema[len(SCHEMA_PREFIX) :] if schema.startswith(SCHEMA_PREFIX) else schema
+        if schema.startswith(SCHEMA_PREFIX):
+            schema = schema[len(SCHEMA_PREFIX) :]
+        domain = target_config.config.get("iceberg_domain") or schema
+        return iceberg.glue_namespace(layer, domain)
 
     def store(self, target_config: TargetConfig) -> None:
         """Load the Parquet file dbt just wrote into an Iceberg table."""
@@ -81,12 +85,15 @@ class Plugin(BasePlugin):
 
         filesystem, path = fs.FileSystem.from_uri(target_config.location.path)
         arrow_table = pq.read_table(path, filesystem=filesystem)
+        namespace = self._namespace(target_config)
+        table_name = (
+            target_config.config.get("iceberg_table") or target_config.relation.identifier
+        )
 
         iceberg.publish_arrow(
             arrow_table,
-            namespace=self._namespace(target_config),
-            table_name=target_config.config.get("iceberg_table")
-            or target_config.relation.identifier,
+            namespace=namespace,
+            table_name=table_name,
             bucket=self._bucket,
             region=self._region,
             warehouse_prefix=self._warehouse_prefix,

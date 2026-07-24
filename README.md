@@ -7,18 +7,33 @@ warehouse file.
 
 ## Architecture
 
-- **Load / bronze**: Python pulls NBA (and optionally NCAA) datasets and upserts
-  them into Iceberg tables under Glue databases `nba` / `ncaa`.
-- **Transform (dbt)**: Staging and intermediate models are ephemeral in-memory
-  DuckDB views over Iceberg sources. Marts are published back to Iceberg under
-  Glue database `nba_marts`.
+Medallion layers with schemas (sources in bronze, domains in silver/gold).
+
+AWS Glue only supports **single-level** namespaces, so each layer+schema pair is one
+Glue database named `{layer}_{schema}`:
+
+| Layer | Schema meaning | Glue databases (examples) |
+|-------|----------------|---------------------------|
+| **bronze** | source system | `bronze_nba`, `bronze_ncaa` |
+| **silver** | domain | `silver_games`, `silver_players`, `silver_playbyplay` |
+| **gold** | domain | `gold_games`, `gold_players`, `gold_playbyplay`, `gold_standings` |
+
+S3 stays hierarchical even though Glue databases are flat:
 
 ```
-stats.nba.com  →  load.nba  →  s3://…/iceberg/nba/*   (Glue: nba)
+s3://nba-talk-to-data/iceberg/
+  bronze/nba/<table>/
+  bronze/ncaa/<table>/
+  silver/games/<table>/
+  gold/standings/<table>/
+```
+
+```
+stats.nba.com  →  load.nba  →  bronze_nba.*
                                       ↓
                               dbt (DuckDB :memory:)
                                       ↓
-                              s3://…/iceberg/nba_marts/*  (Glue: nba_marts)
+                              silver_{domain}.*  →  gold_{domain}.*
 ```
 
 ## Setup
@@ -30,13 +45,13 @@ pip install -r requirements.txt
 ```
 
 AWS credentials must be available via the standard chain (profile or instance role).
-IAM needs S3 read/write on the warehouse prefix and Glue table read/write for
-databases `nba`, `ncaa`, and `nba_marts`.
+IAM needs S3 read/write on the warehouse prefix and Glue table read/write for the
+`bronze_*`, `silver_*`, and `gold_*` databases.
 
-### 2. Load raw data into Iceberg
+### 2. Load raw data into Iceberg (bronze)
 
 ```bash
-# Default: season 2026 (2025-26) → Glue database nba
+# Default: season 2026 (2025-26) → Glue database bronze_nba
 python -m load.nba --season 2026
 
 # Load one dataset
@@ -57,7 +72,7 @@ python -m load.nba --start-season 1997 --end-season 2026 --season-type "Regular 
 Backfill is season-idempotent: reloading the same season overwrites that season's
 rows and keeps other seasons intact.
 
-### 3. Transform (dbt)
+### 3. Transform (dbt → silver + gold)
 
 ```bash
 pip install dbt-duckdb
@@ -70,11 +85,11 @@ Run from the project root so `module_paths: ['.']` can import `load.modules.dbt_
 
 **Models:**
 
-- **Staging**: cleanup and column alignment from Iceberg sources.
-- **Marts** (Iceberg tables in `nba_marts`):
-  - **fact_standings** – conference standings from `team_game_logs`
-  - **fact_player_per_game** – per-game averages from `player_game_logs`
-  - **fact_playbyplay**, **fact_player_shots**, **dim_*** – other curated tables
+- **silver** (domains `games`, `players`, `playbyplay`): staging + intermediate cleanup
+- **gold** (domains `games`, `players`, `playbyplay`, `standings`): curated marts
+  - `gold_standings.fact_standings`
+  - `gold_players.fact_player_per_game`
+  - `gold_playbyplay.fact_playbyplay`, …
 
 ### 4. Query Iceberg tables
 
@@ -86,9 +101,12 @@ duckdb -init docs/iceberg_duckdb_init.sql
 
 ```sql
 SELECT team_abbreviation, sum(pts) AS pts
-FROM glue_cat.nba.team_game_logs
+FROM glue_cat.bronze_nba.team_game_logs
 WHERE season = '2026' AND season_type = 'Regular Season'
 GROUP BY 1 ORDER BY pts DESC LIMIT 5;
+
+SELECT * FROM glue_cat.gold_standings.fact_standings
+WHERE conference = 'East' ORDER BY conf_rank;
 ```
 
 #### DuckDB from Python
@@ -99,7 +117,7 @@ from load.modules import iceberg
 con = iceberg.connect_duckdb()
 con.sql("""
     SELECT player_name, round(avg(pts), 1) AS ppg
-    FROM glue_cat.nba.player_game_logs
+    FROM glue_cat.bronze_nba.player_game_logs
     WHERE season = '2026' AND season_type = 'Regular Season'
     GROUP BY 1 HAVING count(*) >= 40
     ORDER BY ppg DESC LIMIT 10
@@ -110,7 +128,7 @@ con.sql("""
 
 ```sql
 SELECT team, conf_rank, wins, losses, gb
-FROM nba_marts.fact_standings
+FROM gold_standings.fact_standings
 WHERE conference = 'East'
 ORDER BY conf_rank;
 ```
@@ -122,67 +140,56 @@ aws athena update-work-group --work-group primary --region us-west-2 \
   --configuration-updates 'ResultConfigurationUpdates={OutputLocation=s3://nba-talk-to-data/athena-results/}'
 ```
 
-#### Time travel
-
-```sql
--- Athena
-SELECT count(*) FROM nba.team_game_logs FOR TIMESTAMP AS OF (current_timestamp - interval '1' day);
-SELECT committed_at, snapshot_id, operation FROM "nba"."team_game_logs$snapshots" ORDER BY committed_at;
-
--- DuckDB
-SELECT count(*) FROM glue_cat.nba.team_game_logs AT (TIMESTAMP => now() - interval 1 day);
-SELECT * FROM iceberg_snapshots('glue_cat.nba.team_game_logs');
-```
-
 Always filter on `season` (and `season_type` when present) so Iceberg can prune partitions.
+
+## Migrating from the old layout
+
+If you still have Glue databases `nba` / `ncaa` / `nba_marts`:
+
+```bash
+python -m load.modules.migrate_medallion --drop-old
+DBT_PROFILES_DIR=transform dbt build --project-dir transform
+```
 
 ## S3 layout
 
 ```
 s3://nba-talk-to-data/
   iceberg/
-    nba/<table>/…           # bronze raw tables (Glue database nba)
-    ncaa/<table>/…          # NCAA bronze (Glue database ncaa)
-    nba_marts/<table>/…     # dbt marts (Glue database nba_marts)
+    bronze/{source}/{table}/
+    silver/{domain}/{table}/
+    gold/{domain}/{table}/
   _dbt_scratch/             # disposable Parquet from dbt external materialization
   athena-results/           # optional Athena query results
 ```
 
 Override with `NBA_S3_BUCKET`, `NBA_S3_REGION`, `NBA_S3_ICEBERG_PREFIX`.
 
-dbt writes scratch Parquet under `_dbt_scratch/` before the plugin publishes to
-Iceberg; that prefix is disposable and safe to lifecycle-expire.
-
 ## Project layout
 
 ```
 nba-stats/
-├── main.py                  # optional playground for API calls
 ├── load/
-│   ├── nba/                 # NBA API client, fetchers, models, and CLI
-│   ├── ncaa/                # NCAA load CLI
-│   ├── load_warehouse.py    # Backward-compatible alias for `python -m load.nba`
+│   ├── nba/                 # NBA API client and CLI → bronze_nba
+│   ├── ncaa/                # NCAA load CLI → bronze_ncaa
 │   └── modules/
-│       ├── iceberg.py       # Glue catalog, upserts, DuckDB attach helpers
-│       ├── dbt_iceberg.py   # dbt-duckdb plugin: materialize models as Iceberg
-│       ├── utils.py         # to_snake_case, normalize_columns, resolve_seasons
-│       └── warehouse.py     # Iceberg warehouse open + season upserts
+│       ├── iceberg.py       # Glue naming, upserts, DuckDB attach
+│       ├── dbt_iceberg.py   # dbt plugin → silver_* / gold_*
+│       ├── migrate_medallion.py
+│       ├── utils.py
+│       └── warehouse.py
 ├── transform/
 │   ├── dbt_project.yml
-│   ├── profiles.yml         # in-memory DuckDB + Glue Iceberg attach
-│   ├── packages.yml
+│   ├── profiles.yml
 │   └── models/
-│       ├── sources.yml      # glue_cat.nba source tables
-│       ├── staging/
-│       ├── intermediate/
-│       └── marts/
-├── docs/
-│   └── iceberg_duckdb_init.sql
+│       ├── sources.yml      # glue_cat.bronze_nba
+│       ├── silver/{games,players,playbyplay}/
+│       └── gold/{games,players,playbyplay,standings}/
+├── docs/iceberg_duckdb_init.sql
 └── requirements.txt
 ```
 
 ## Notes
 
 - Load uses conservative headers + backoff for API requests to `stats.nba.com`.
-- Raw data only at load time: standings and per-game views are built in dbt.
 - DuckDB remains a dependency for dbt compute and ad-hoc SQL; it never persists a warehouse file.

@@ -2,8 +2,8 @@
 #   python -m load.nba --season 2026
 #   DBT_PROFILES_DIR=transform dbt build --project-dir transform
 #
-# DuckDB is in-memory compute only. Sources and marts live as Iceberg tables
-# in the AWS Glue catalog (databases nba and nba_marts).
+# DuckDB is in-memory compute only. Durable tables are Iceberg in Glue:
+#   bronze_{source}, silver_{domain}, gold_{domain}
 
 nba_warehouse:
   target: iceberg
@@ -40,4 +40,3 @@ nba_warehouse:
             bucket: nba-talk-to-data
             region: us-west-2
             warehouse_prefix: iceberg
-            namespace: nba_marts

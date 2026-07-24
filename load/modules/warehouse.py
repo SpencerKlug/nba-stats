@@ -1,6 +1,7 @@
 """Iceberg warehouse: season-idempotent writes of raw NBA/NCAA tables to AWS Glue.
 
-Durable storage is Iceberg on S3. DuckDB is used only as an in-memory query engine
+Durable storage is Iceberg on S3 under Glue databases ``bronze_{source}``
+(e.g. ``bronze_nba``). DuckDB is used only as an in-memory query engine
 elsewhere (dbt, CLI), never as a file-backed warehouse.
 """
 
@@ -16,7 +17,7 @@ from load.modules import iceberg
 
 log = logging.getLogger(__name__)
 
-BRONZE_SOURCES = ("nba", "ncaa")
+BRONZE_SOURCES = iceberg.BRONZE_SOURCES
 Source = Literal["nba", "ncaa"]
 
 DEFAULT_BUCKET = "nba-talk-to-data"
@@ -67,23 +68,24 @@ def upsert_bronze_table(
     season: str,
     season_type: str | None = None,
 ) -> None:
-    """Create or upsert season-level rows under Glue database nba or ncaa.
+    """Create or upsert season-level rows under Glue database bronze_{source}.
 
     Args:
         warehouse: Open Iceberg warehouse.
-        source: 'nba' or 'ncaa'; maps to the Glue database of the same name.
+        source: 'nba' or 'ncaa'; maps to Glue database bronze_nba / bronze_ncaa.
         table_name: Table name (e.g. team_game_logs, teams).
         df: Data to write.
         season: Season year (e.g. 2026).
         season_type: NBA API season type (e.g. Regular Season). None for NCAA.
     """
     if df.empty:
-        log.debug("Skipping empty table: %s.%s", source, table_name)
+        log.debug("Skipping empty table: bronze_%s.%s", source, table_name)
         return
 
+    namespace = iceberg.glue_namespace("bronze", source)
     rows = iceberg.upsert_dataframe(
         df,
-        namespace=source,
+        namespace=namespace,
         table_name=table_name,
         bucket=warehouse.bucket,
         region=warehouse.region,
@@ -92,7 +94,7 @@ def upsert_bronze_table(
         season_type=season_type,
         catalog=warehouse.catalog(),
     )
-    log.info("  upserted %s.%s: %d rows", source, table_name, rows)
+    log.info("  upserted %s.%s: %d rows", namespace, table_name, rows)
 
 
 def write_for_season(
@@ -103,7 +105,7 @@ def write_for_season(
     source: Source,
     season_type: str | None = None,
 ) -> None:
-    """Write one season's raw tables into Iceberg (Glue database nba or ncaa).
+    """Write one season's raw tables into Iceberg (Glue database bronze_{source}).
 
     Args:
         warehouse: Open Iceberg warehouse.
@@ -113,10 +115,11 @@ def write_for_season(
         season_type: NBA API season type. Pass None for NCAA.
     """
     log.info(
-        "Writing season=%s source=%s season_type=%s to Iceberg",
+        "Writing season=%s source=%s season_type=%s to Iceberg bronze_%s",
         season,
         source,
         season_type,
+        source,
     )
     for name, df in tables.items():
         upsert_bronze_table(

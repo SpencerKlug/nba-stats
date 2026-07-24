@@ -1,5 +1,10 @@
 # dbt project for NBA warehouse (Iceberg on S3 via Glue)
 # Run from repo root: DBT_PROFILES_DIR=transform dbt build --project-dir transform
+#
+# Medallion layout (Glue DB = {layer}_{schema}):
+#   bronze_{source}  – raw loads (nba, ncaa)
+#   silver_{domain}  – staging + intermediate (games, players, playbyplay)
+#   gold_{domain}    – marts (games, players, playbyplay, standings)
 
 name: 'nba_warehouse'
 version: '1.0.0'
@@ -19,13 +24,25 @@ vars:
 
 models:
   nba_warehouse:
-    staging:
-      +schema: staging
-    intermediate:
-      +schema: intermediate
-    marts:
-      +schema: marts
-      # Marts are published to Iceberg tables in Glue (nba_marts) via the
-      # load.modules.dbt_iceberg plugin. Staging/intermediate stay as in-memory views.
+    silver:
       +materialized: external
       +plugin: iceberg_glue
+      +iceberg_layer: silver
+      games:
+        +schema: games
+      players:
+        +schema: players
+      playbyplay:
+        +schema: playbyplay
+    gold:
+      +materialized: external
+      +plugin: iceberg_glue
+      +iceberg_layer: gold
+      games:
+        +schema: games
+      players:
+        +schema: players
+      playbyplay:
+        +schema: playbyplay
+      standings:
+        +schema: standings

@@ -1,13 +1,20 @@
-"""Iceberg on S3: bronze and mart tables in the AWS Glue catalog.
+"""Iceberg on S3 with a bronze / silver / gold layout in the AWS Glue catalog.
 
-Each bronze schema (nba, ncaa) maps to a Glue database of the same name, and each
-table lives under the warehouse prefix on S3. Durable storage is Iceberg.
+Glue only supports single-level namespaces, so each layer+schema pair becomes one
+Glue database named ``{layer}_{schema}`` (e.g. ``bronze_nba``, ``silver_games``,
+``gold_standings``). S3 paths stay hierarchical:
+
+    s3://bucket/iceberg/{layer}/{schema}/{table}/
+
+- **bronze** schemas are sources (``nba``, ``ncaa``)
+- **silver** / **gold** schemas are domains (``games``, ``players``, …)
+
 DuckDB is used only as a query engine (attach the Glue catalog).
 
 Write semantics for season loads:
   - tables with season + season_type: overwrite just that (season, season_type)
   - tables with season only: overwrite just that season
-  - tables with neither (ncaa.teams): full replace
+  - tables with neither (bronze_ncaa.teams): full replace
 """
 
 from __future__ import annotations
@@ -24,15 +31,54 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-BRONZE_SCHEMAS = ("nba", "ncaa")
+LAYERS = ("bronze", "silver", "gold")
+BRONZE_SOURCES = ("nba", "ncaa")
 
 # Tables carrying no season column; every load replaces them wholesale.
-FULL_REPLACE_TABLES = {("ncaa", "teams")}
+FULL_REPLACE_TABLES = {("bronze_ncaa", "teams")}
 
 TABLE_PROPERTIES = {
     "format-version": "2",
     "write.parquet.compression-codec": "zstd",
 }
+
+
+def glue_namespace(layer: str, schema: str) -> str:
+    """Glue database name for a medallion layer + schema (source or domain)."""
+    layer = layer.lower().strip()
+    schema = schema.lower().strip()
+    if layer not in LAYERS:
+        raise ValueError(f"layer must be one of {LAYERS}, got {layer!r}")
+    if not schema or "_" in schema:
+        raise ValueError(
+            f"schema must be a single token without underscores (got {schema!r}); "
+            "Glue encodes layer_schema as one database name"
+        )
+    return f"{layer}_{schema}"
+
+
+def parse_namespace(namespace: str) -> tuple[str, str]:
+    """Split a Glue database name into (layer, schema)."""
+    if "_" not in namespace:
+        raise ValueError(
+            f"Expected Glue namespace '{{layer}}_{{schema}}', got {namespace!r}"
+        )
+    layer, schema = namespace.split("_", 1)
+    if layer not in LAYERS:
+        raise ValueError(f"Unknown layer {layer!r} in namespace {namespace!r}")
+    return layer, schema
+
+
+def table_location(
+    bucket: str,
+    warehouse_prefix: str,
+    layer: str,
+    schema: str,
+    table_name: str,
+) -> str:
+    """S3 root for one Iceberg table: …/iceberg/{layer}/{schema}/{table}/."""
+    root = _warehouse_root(bucket, warehouse_prefix)
+    return f"{root}/{layer}/{schema}/{table_name}"
 
 
 def build_catalog(
@@ -97,7 +143,7 @@ def attach_duckdb(
         con: Open DuckDB connection.
         region: AWS region for Glue and S3.
         catalog_id: Glue catalog id; defaults to NBA_GLUE_CATALOG_ID or the caller's account.
-        alias: Catalog alias to query through (e.g. glue_cat.nba.playbyplay).
+        alias: Catalog alias to query through (e.g. glue_cat.bronze_nba.playbyplay).
 
     Returns:
         The same connection, with the catalog attached.
@@ -177,7 +223,11 @@ def _ensure_table(
         with table.update_spec() as update:
             for col in partition_cols:
                 update.add_identity(col)
-    log.info("Created Iceberg table %s (partitioned by %s)", identifier, partition_cols or "nothing")
+    log.info(
+        "Created Iceberg table %s (partitioned by %s)",
+        identifier,
+        partition_cols or "nothing",
+    )
     return table
 
 
@@ -208,7 +258,9 @@ def _align_to_table(arrow_table: pa.Table, table: Table) -> pa.Table:
         if name in arrow_table.column_names:
             continue
         field = target.field(name)
-        arrow_table = arrow_table.append_column(field, pa_.nulls(arrow_table.num_rows, field.type))
+        arrow_table = arrow_table.append_column(
+            field, pa_.nulls(arrow_table.num_rows, field.type)
+        )
     return arrow_table.select(target.names).cast(target)
 
 
@@ -225,6 +277,26 @@ def _overwrite_filter(
     if "season_type" in column_names and season_type is not None:
         return And(EqualTo("season", season), EqualTo("season_type", season_type))
     return EqualTo("season", season)
+
+
+def _prepare_write(
+    *,
+    namespace: str,
+    table_name: str,
+    bucket: str,
+    region: str,
+    warehouse_prefix: str,
+    catalog: GlueCatalog | None,
+) -> tuple[GlueCatalog, str]:
+    """Resolve catalog + table S3 location for a Glue namespace."""
+    layer, schema = parse_namespace(namespace)
+    root = _warehouse_root(bucket, warehouse_prefix)
+    catalog = catalog or build_catalog(
+        bucket, region=region, warehouse_prefix=warehouse_prefix
+    )
+    _ensure_namespace(catalog, namespace, f"{root}/{layer}/{schema}")
+    location = table_location(bucket, warehouse_prefix, layer, schema, table_name)
+    return catalog, location
 
 
 def upsert_dataframe(
@@ -246,7 +318,7 @@ def upsert_dataframe(
 
     Args:
         df: Pandas DataFrame to write.
-        namespace: Glue database name (e.g. nba).
+        namespace: Glue database name (e.g. bronze_nba).
         table_name: Iceberg table name.
         bucket: S3 bucket holding the Iceberg warehouse.
         region: AWS region for Glue and S3.
@@ -264,12 +336,14 @@ def upsert_dataframe(
         return 0
 
     arrow_table = pa_.Table.from_pandas(df, preserve_index=False)
-    root = _warehouse_root(bucket, warehouse_prefix)
-    catalog = catalog or build_catalog(
-        bucket, region=region, warehouse_prefix=warehouse_prefix
+    catalog, location = _prepare_write(
+        namespace=namespace,
+        table_name=table_name,
+        bucket=bucket,
+        region=region,
+        warehouse_prefix=warehouse_prefix,
+        catalog=catalog,
     )
-    _ensure_namespace(catalog, namespace, f"{root}/{namespace}")
-    location = f"{root}/{namespace}/{table_name}"
     table = _ensure_table(catalog, namespace, table_name, arrow_table.schema, location)
     aligned = _align_to_table(arrow_table, table)
 
@@ -303,7 +377,7 @@ def publish_arrow(
 
     Args:
         arrow_table: Data to write.
-        namespace: Glue database name.
+        namespace: Glue database name (e.g. gold_standings).
         table_name: Iceberg table name.
         bucket: S3 bucket holding the Iceberg warehouse.
         region: AWS region for Glue and S3.
@@ -316,20 +390,22 @@ def publish_arrow(
     """
     from pyiceberg.expressions import AlwaysTrue
 
-    root = _warehouse_root(bucket, warehouse_prefix)
-    catalog = catalog or build_catalog(
-        bucket, region=region, warehouse_prefix=warehouse_prefix
+    catalog, location = _prepare_write(
+        namespace=namespace,
+        table_name=table_name,
+        bucket=bucket,
+        region=region,
+        warehouse_prefix=warehouse_prefix,
+        catalog=catalog,
     )
-    _ensure_namespace(catalog, namespace, f"{root}/{namespace}")
     table = _ensure_table(
         catalog,
         namespace,
         table_name,
         arrow_table.schema,
-        f"{root}/{namespace}/{table_name}",
+        location,
         partition_cols=partition_by,
     )
     aligned = _align_to_table(arrow_table, table)
     _overwrite(table, aligned, AlwaysTrue())
     return aligned.num_rows
-

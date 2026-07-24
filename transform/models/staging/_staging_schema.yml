@@ -36,3 +36,15 @@ models:
         description: 10-digit NBA game ID
       - name: arena_name
         description: Arena/venue name
+
+  - name: stg_playbyplay
+    description: Play-by-play events from playbyplayv3 (one row per action per game)
+    columns:
+      - name: game_id
+        description: 10-digit NBA game ID
+      - name: action_id
+        description: Unique action identifier within a game
+      - name: action_type
+        description: Event type (Made Shot, Turnover, Rebound, etc.)
+      - name: player_id
+        description: NBA person/player ID (0 for non-player events)

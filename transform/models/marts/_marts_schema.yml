@@ -26,3 +26,23 @@ models:
         description: 10-digit NBA game ID
       - name: arena_name
         description: Arena/venue name
+
+  - name: fact_playbyplay
+    description: Play-by-play fact table (one row per event per game)
+    columns:
+      - name: game_id
+        description: 10-digit NBA game ID
+      - name: action_id
+        description: Unique action identifier within a game
+      - name: action_type
+        description: Event type (Made Shot, Turnover, Rebound, etc.)
+
+  - name: fact_player_shots
+    description: Shot attempts from play-by-play (field goals and free throws)
+    columns:
+      - name: game_id
+        description: 10-digit NBA game ID
+      - name: player_id
+        description: Shooter's NBA person/player ID
+      - name: is_made_shot
+        description: True when the shot was made

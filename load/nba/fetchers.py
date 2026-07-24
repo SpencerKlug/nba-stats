@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Callable, Awaitable
+from typing import Any
 
 import pandas as pd
 
@@ -20,8 +21,8 @@ from load.modules import utils
 from load.nba.models import (
     BoxScoreParams,
     CommonAllPlayersParams,
-    CommonPlayoffSeriesParams,
     CommonPlayerInfoParams,
+    CommonPlayoffSeriesParams,
     CommonTeamRosterParams,
     CommonTeamYearsParams,
     DraftHistoryParams,
@@ -267,7 +268,7 @@ async def fetch_box_and_pbp(
             df["season"] = ctx.season
             df["season_type"] = ctx.season_type
             return df
-        except Exception as e:
+        except Exception:
             return pd.DataFrame()
 
     async def trad(gid: str):
@@ -282,7 +283,7 @@ async def fetch_box_and_pbp(
             df["season"] = ctx.season
             df["season_type"] = ctx.season_type
             return df
-        except Exception as e:
+        except Exception:
             return pd.DataFrame()
 
     async def pbp(gid: str):
@@ -297,7 +298,7 @@ async def fetch_box_and_pbp(
             df["season"] = ctx.season
             df["season_type"] = ctx.season_type
             return df
-        except Exception as e:
+        except Exception:
             return pd.DataFrame()
 
     box_dfs, adv_dfs, trad_dfs, pbp_dfs = await asyncio.gather(
@@ -314,24 +315,191 @@ async def fetch_box_and_pbp(
     return box_sum, box_adv, box_trad, pbp_df
 
 
-async def fetch_shot_charts(
-    one: OneFn, to_df: ToDfFn, ctx: FetchContext, box_summaries: pd.DataFrame
+def _game_ids_from_logs(team_logs: pd.DataFrame, limit: int | None) -> list[str]:
+    if team_logs.empty or "game_id" not in team_logs.columns:
+        return []
+    game_ids = team_logs["game_id"].dropna().astype(str).str.strip().unique().tolist()
+    if limit is not None:
+        game_ids = game_ids[:limit]
+    return game_ids
+
+
+async def fetch_box_summaries(
+    one: OneFn,
+    to_df: ToDfFn,
+    ctx: FetchContext,
+    team_logs: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Shot charts. Depends on box_summaries for game_id + home/visitor team_ids."""
-    if box_summaries.empty or "home_team_id" not in box_summaries.columns:
+    """Fetch only box score summaries for single-dataset loads."""
+    game_ids = _game_ids_from_logs(team_logs, ctx.limit)
+    if not game_ids:
         return pd.DataFrame()
-    rows = box_summaries[["game_id", "home_team_id", "visitor_team_id"]].drop_duplicates()
-    tasks = []
-    for _, row in rows.iterrows():
-        for tid in (int(row["home_team_id"]), int(row["visitor_team_id"])):
-            tasks.append((str(row["game_id"]), tid))
+    log.info("Loading box score summaries for %d games", len(game_ids))
+
+    async def fetch(gid: str) -> pd.DataFrame:
+        try:
+            params = BoxScoreParams(game_id=gid)
+            payload = await one(Endpoint.BOX_SCORE_SUMMARY.value, params.to_api_dict())
+            df = to_df(payload, name=ResultSet.GAME_SUMMARY.value)
+            if df.empty:
+                return df
+            df = utils.normalize_columns(df)
+            df["season"] = ctx.season
+            df["season_type"] = ctx.season_type
+            if "game_id" in df.columns:
+                df = df.drop_duplicates(subset=["game_id"], keep="first")
+            return df
+        except Exception as exc:
+            log.warning("box summary game_id=%s: %s", gid, exc)
+            return pd.DataFrame()
+
+    frames = await asyncio.gather(*[fetch(gid) for gid in game_ids])
+    out = _concat_non_empty(frames)
+    log.info("  box_summaries=%d", len(out))
+    return out
+
+
+async def fetch_box_advanced(
+    one: OneFn,
+    to_df: ToDfFn,
+    ctx: FetchContext,
+    team_logs: pd.DataFrame,
+) -> pd.DataFrame:
+    """Fetch only advanced box scores for single-dataset loads."""
+    game_ids = _game_ids_from_logs(team_logs, ctx.limit)
+    if not game_ids:
+        return pd.DataFrame()
+    log.info("Loading advanced box scores for %d games", len(game_ids))
+
+    async def fetch(gid: str) -> pd.DataFrame:
+        try:
+            params = BoxScoreParams(game_id=gid)
+            payload = await one(Endpoint.BOX_SCORE_ADVANCED.value, params.to_api_dict())
+            df = to_df(payload)
+            if df.empty:
+                return df
+            df = utils.normalize_columns(df)
+            df["game_id"] = gid
+            df["season"] = ctx.season
+            df["season_type"] = ctx.season_type
+            return df
+        except Exception as exc:
+            log.warning("box advanced game_id=%s: %s", gid, exc)
+            return pd.DataFrame()
+
+    frames = await asyncio.gather(*[fetch(gid) for gid in game_ids])
+    out = _concat_non_empty(frames)
+    log.info("  box_advanced=%d", len(out))
+    return out
+
+
+async def fetch_box_traditional(
+    one: OneFn,
+    to_df: ToDfFn,
+    ctx: FetchContext,
+    team_logs: pd.DataFrame,
+) -> pd.DataFrame:
+    """Fetch only traditional box scores for single-dataset loads."""
+    game_ids = _game_ids_from_logs(team_logs, ctx.limit)
+    if not game_ids:
+        return pd.DataFrame()
+    log.info("Loading traditional box scores for %d games", len(game_ids))
+
+    async def fetch(gid: str) -> pd.DataFrame:
+        try:
+            params = BoxScoreParams(game_id=gid)
+            payload = await one(Endpoint.BOX_SCORE_TRADITIONAL.value, params.to_api_dict())
+            df = to_df(payload)
+            if df.empty:
+                return df
+            df = utils.normalize_columns(df)
+            df["game_id"] = gid
+            df["season"] = ctx.season
+            df["season_type"] = ctx.season_type
+            return df
+        except Exception as exc:
+            log.warning("box traditional game_id=%s: %s", gid, exc)
+            return pd.DataFrame()
+
+    frames = await asyncio.gather(*[fetch(gid) for gid in game_ids])
+    out = _concat_non_empty(frames)
+    log.info("  box_traditional=%d", len(out))
+    return out
+
+
+async def fetch_playbyplay(
+    one: OneFn,
+    to_df: ToDfFn,
+    ctx: FetchContext,
+    team_logs: pd.DataFrame,
+) -> pd.DataFrame:
+    """Fetch only play-by-play data for single-dataset loads."""
+    game_ids = _game_ids_from_logs(team_logs, ctx.limit)
+    if not game_ids:
+        return pd.DataFrame()
+    log.info("Loading play-by-play for %d games", len(game_ids))
+
+    async def fetch(gid: str) -> pd.DataFrame:
+        try:
+            params = PlayByPlayParams(game_id=gid)
+            payload = await one(Endpoint.PLAY_BY_PLAY.value, params.to_api_dict())
+            df = to_df(payload)
+            if df.empty:
+                return df
+            df = utils.normalize_columns(df)
+            df["game_id"] = gid
+            df["season"] = ctx.season
+            df["season_type"] = ctx.season_type
+            return df
+        except Exception as exc:
+            log.warning("playbyplay game_id=%s: %s", gid, exc)
+            return pd.DataFrame()
+
+    frames = await asyncio.gather(*[fetch(gid) for gid in game_ids])
+    playbyplay = _concat_non_empty(frames)
+    log.info("  playbyplay=%d", len(playbyplay))
+    return playbyplay
+
+
+async def fetch_shot_charts(
+    one: OneFn, to_df: ToDfFn, ctx: FetchContext, team_logs: pd.DataFrame
+) -> pd.DataFrame:
+    """Shot charts. Uses team_game_logs for game_id + team_id pairs."""
+    if team_logs.empty or "game_id" not in team_logs.columns or "team_id" not in team_logs.columns:
+        return pd.DataFrame()
+
+    rows = (
+        team_logs[["game_id", "team_id"]]
+        .dropna()
+        .drop_duplicates()
+        .copy()
+    )
+    if ctx.limit is not None:
+        keep_games = (
+            rows["game_id"].astype(str).str.strip().drop_duplicates().head(ctx.limit).tolist()
+        )
+        rows = rows[rows["game_id"].astype(str).str.strip().isin(keep_games)]
+
+    tasks: list[tuple[str, int]] = []
+    for row in rows.itertuples(index=False):
+        try:
+            tid = int(row.team_id)
+        except (TypeError, ValueError):
+            continue
+        tasks.append((str(row.game_id).strip(), tid))
+
     log.info("Loading shot charts for %d game-team pairs", len(tasks))
 
     async def fetch(gid: str, tid: int) -> pd.DataFrame:
         try:
-            params = ShotChartParams(season=ctx.season_label, season_type=ctx.season_type, game_id=gid, team_id=str(tid))
-            p = await one(Endpoint.SHOT_CHART.value, params.to_api_dict())
-            df = to_df(p, index=0)
+            params = ShotChartParams(
+                season=ctx.season_label,
+                season_type=ctx.season_type,
+                game_id=gid,
+                team_id=str(tid),
+            )
+            payload = await one(Endpoint.SHOT_CHART.value, params.to_api_dict())
+            df = to_df(payload, index=0)
             if df.empty:
                 return df
             df = utils.normalize_columns(df)
@@ -340,11 +508,12 @@ async def fetch_shot_charts(
             df["season"] = ctx.season
             df["season_type"] = ctx.season_type
             return df
-        except Exception as e:
+        except Exception as exc:
+            log.warning("shot chart game_id=%s team_id=%s: %s", gid, tid, exc)
             return pd.DataFrame()
 
-    dfs = await asyncio.gather(*[fetch(gid, tid) for gid, tid in tasks])
-    out = pd.concat([d for d in dfs if not d.empty], ignore_index=True) if dfs else pd.DataFrame()
+    frames = await asyncio.gather(*[fetch(gid, tid) for gid, tid in tasks])
+    out = _concat_non_empty(frames)
     log.info("  shot_charts=%d", len(out))
     return out
 
@@ -370,10 +539,10 @@ async def fetch_player_info(
             df = utils.normalize_columns(df)
             df["season"] = ctx.season
             return df
-        except Exception as e:
+        except Exception:
             return pd.DataFrame()
 
     dfs = await asyncio.gather(*[fetch(pid) for pid in pids])
-    out = pd.concat([d for d in dfs if not d.empty], ignore_index=True) if dfs else pd.DataFrame()
+    out = _concat_non_empty(dfs)
     log.info("  player_info=%d", len(out))
     return out

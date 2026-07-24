@@ -2,27 +2,15 @@
 #   python -m load.nba --season 2026
 #   DBT_PROFILES_DIR=transform dbt build --project-dir transform
 #
-# Bronze contains raw source data, silver contains cleaned/intermediate models,
-# and gold contains marts. dbt connects to gold and attaches the other layers.
+# dbt connects directly to bronze.duckdb, which contains raw nba.* tables
+# plus dbt-built staging, intermediate, and marts schemas.
 
 nba_warehouse:
   target: dev
   outputs:
     dev:
       type: duckdb
-      path: "gold.duckdb"
-      attach:
-        - path: "bronze.duckdb"
-          alias: bronze
-          read_only: true
-        - path: "silver.duckdb"
-          alias: silver
+      path: "bronze.duckdb"
     prod:
       type: duckdb
-      path: "gold.duckdb"
-      attach:
-        - path: "bronze.duckdb"
-          alias: bronze
-          read_only: true
-        - path: "silver.duckdb"
-          alias: silver
+      path: "bronze.duckdb"

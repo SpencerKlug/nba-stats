@@ -411,7 +411,7 @@ async def _load_all_raw_async(
     tables["playbyplay"] = playbyplay
 
     # Phase 3b: shot charts
-    shot_charts = await fetchers.fetch_shot_charts(one, to_df, ctx, box_sum)
+    shot_charts = await fetchers.fetch_shot_charts(one, to_df, ctx, team_logs)
     tables["shot_charts"] = shot_charts
 
     # Phase 4: player info
@@ -542,28 +542,27 @@ async def _load_one_dataset_async(
 
     async def load_box_summaries() -> dict[str, pd.DataFrame]:
         team_logs, _, _ = await fetchers.fetch_core(one, to_df, ctx)
-        box_sum, _, _, _ = await fetchers.fetch_box_and_pbp(one, to_df, ctx, team_logs)
+        box_sum = await fetchers.fetch_box_summaries(one, to_df, ctx, team_logs)
         return {"box_summaries": box_sum}
 
     async def load_box_advanced() -> dict[str, pd.DataFrame]:
         team_logs, _, _ = await fetchers.fetch_core(one, to_df, ctx)
-        _, box_adv, _, _ = await fetchers.fetch_box_and_pbp(one, to_df, ctx, team_logs)
+        box_adv = await fetchers.fetch_box_advanced(one, to_df, ctx, team_logs)
         return {"box_advanced": box_adv}
 
     async def load_box_traditional() -> dict[str, pd.DataFrame]:
         team_logs, _, _ = await fetchers.fetch_core(one, to_df, ctx)
-        _, _, box_trad, _ = await fetchers.fetch_box_and_pbp(one, to_df, ctx, team_logs)
+        box_trad = await fetchers.fetch_box_traditional(one, to_df, ctx, team_logs)
         return {"box_traditional": box_trad}
 
     async def load_playbyplay() -> dict[str, pd.DataFrame]:
         team_logs, _, _ = await fetchers.fetch_core(one, to_df, ctx)
-        _, _, _, pbp = await fetchers.fetch_box_and_pbp(one, to_df, ctx, team_logs)
+        pbp = await fetchers.fetch_playbyplay(one, to_df, ctx, team_logs)
         return {"playbyplay": pbp}
 
     async def load_shot_charts() -> dict[str, pd.DataFrame]:
         team_logs, _, _ = await fetchers.fetch_core(one, to_df, ctx)
-        box_sum, _, _, _ = await fetchers.fetch_box_and_pbp(one, to_df, ctx, team_logs)
-        shot_charts = await fetchers.fetch_shot_charts(one, to_df, ctx, box_sum)
+        shot_charts = await fetchers.fetch_shot_charts(one, to_df, ctx, team_logs)
         return {"shot_charts": shot_charts}
 
     async def load_player_info() -> dict[str, pd.DataFrame]:

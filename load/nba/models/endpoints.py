@@ -20,8 +20,8 @@ class Endpoint(str, Enum):
     LEAGUE_DASH_LINEUPS = "leaguedashlineups"
     TEAM_DASH_LINEUPS = "teamdashlineups"
     BOX_SCORE_SUMMARY = "boxscoresummaryv2"
-    BOX_SCORE_ADVANCED = "boxscoreadvancedv2"
-    BOX_SCORE_TRADITIONAL = "boxscoretraditionalv2"
+    BOX_SCORE_ADVANCED = "boxscoreadvancedv3"
+    BOX_SCORE_TRADITIONAL = "boxscoretraditionalv3"
     PLAY_BY_PLAY = "playbyplayv3"
     SHOT_CHART = "shotchartdetail"
     COMMON_PLAYER_INFO = "commonplayerinfo"
@@ -224,6 +224,8 @@ class ShotChartParams(BaseModel):
     season_type: str = Field(..., alias="SeasonType")
     game_id: str = Field(..., alias="GameID")
     team_id: str = Field(..., alias="TeamID")
+    player_id: str = Field(default="0", alias="PlayerID")
+    context_measure: str = Field(default="FGA", alias="ContextMeasure")
 
     def to_api_dict(self) -> dict[str, str]:
         return {
@@ -232,6 +234,22 @@ class ShotChartParams(BaseModel):
             "SeasonType": self.season_type,
             "GameID": self.game_id,
             "TeamID": self.team_id,
+            "PlayerID": self.player_id,
+            "ContextMeasure": self.context_measure,
+            "Outcome": "",
+            "Location": "",
+            "Month": "0",
+            "SeasonSegment": "",
+            "DateFrom": "",
+            "DateTo": "",
+            "OpponentTeamID": "0",
+            "VsConference": "",
+            "VsDivision": "",
+            "Position": "",
+            "RookieYear": "",
+            "GameSegment": "",
+            "Period": "0",
+            "LastNGames": "0",
         }
 
 

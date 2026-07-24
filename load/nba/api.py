@@ -199,4 +199,43 @@ def resultset_to_df(payload: dict, name: str | None = None, index: int = 0) -> p
         rs = payload["resultSet"]
         return pd.DataFrame(rs.get("rowSet", []), columns=rs.get("headers", []))
 
+    game = payload.get("game")
+    if isinstance(game, dict) and isinstance(game.get("actions"), list):
+        return pd.DataFrame(game["actions"])
+
+    box_key = next((key for key in payload if str(key).startswith("boxScore")), None)
+    if box_key is not None:
+        return boxscore_v3_players_to_df(payload[box_key])
+
     return pd.DataFrame()
+
+
+def boxscore_v3_players_to_df(box: dict[str, Any]) -> pd.DataFrame:
+    """Flatten boxscore*v3 home/away player arrays into one row per player."""
+    if not isinstance(box, dict):
+        return pd.DataFrame()
+
+    rows: list[dict[str, Any]] = []
+    for side, is_home in (("homeTeam", True), ("awayTeam", False)):
+        team = box.get(side) or {}
+        if not isinstance(team, dict):
+            continue
+        team_meta = {
+            "game_id": box.get("gameId"),
+            "team_id": team.get("teamId"),
+            "team_city": team.get("teamCity"),
+            "team_name": team.get("teamName"),
+            "team_tricode": team.get("teamTricode"),
+            "is_home": is_home,
+        }
+        for player in team.get("players") or []:
+            if not isinstance(player, dict):
+                continue
+            row = dict(team_meta)
+            for key, value in player.items():
+                if key == "statistics" and isinstance(value, dict):
+                    row.update(value)
+                else:
+                    row[key] = value
+            rows.append(row)
+    return pd.DataFrame(rows)

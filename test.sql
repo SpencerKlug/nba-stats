@@ -18,5 +18,5 @@ LIMIT 20;
 -- Raw player game logs
 SELECT *
 FROM bronze.nba.player_game_logs
-WHERE player = 'Luka Dončić'
+WHERE player_name = 'Luka Dončić'
 ORDER BY game_date;

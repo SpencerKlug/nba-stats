@@ -18,3 +18,13 @@ models:
     columns:
       - name: game_id
         description: 10-digit NBA game ID
+
+  - name: int_playbyplay
+    description: Play-by-play events with parsed clock/scores and game context
+    columns:
+      - name: game_id
+        description: 10-digit NBA game ID
+      - name: action_id
+        description: Unique action identifier within a game
+      - name: is_shot_attempt
+        description: True for made or missed field goal attempts

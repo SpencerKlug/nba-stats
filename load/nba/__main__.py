@@ -53,6 +53,18 @@ def main() -> int:
         default=os.environ.get("NBA_S3_DUCKDB_PREFIX", "duckdb"),
         help="S3 prefix for DuckDB database files",
     )
+    parser.add_argument(
+        "--s3-iceberg-prefix",
+        default=os.environ.get("NBA_S3_ICEBERG_PREFIX", "iceberg"),
+        help="S3 prefix for the Iceberg warehouse root",
+    )
+    parser.add_argument(
+        "--iceberg",
+        action="store_true",
+        default=os.environ.get("NBA_ICEBERG", "").lower() in ("1", "true", "yes"),
+        help="Publish loaded seasons to Iceberg tables in the AWS Glue catalog",
+    )
+    parser.add_argument("--no-iceberg", action="store_false", dest="iceberg")
     parser.add_argument("-v", "--verbose", action="store_true", help="Enable debug logging")
     parser.add_argument("--limit", type=int, default=None, metavar="N", help="Test mode: limit API calls")
     parser.add_argument("--skip-lineups", action="store_true", default=True, help="Skip lineup endpoints")
@@ -116,6 +128,19 @@ def main() -> int:
             region=args.s3_region,
             duckdb_prefix=args.s3_duckdb_prefix,
         )
+        if args.iceberg:
+            from load.modules import iceberg as iceberg_export
+
+            for season in seasons:
+                iceberg_export.publish_bronze(
+                    args.db,
+                    args.s3_bucket,
+                    region=args.s3_region,
+                    warehouse_prefix=args.s3_iceberg_prefix,
+                    season=season,
+                    season_type=args.season_type,
+                    schemas=("nba",),
+                )
     else:
         log.info("Skipping S3 (set --s3-bucket or NBA_S3_BUCKET to export)")
 

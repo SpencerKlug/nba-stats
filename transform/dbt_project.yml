@@ -20,11 +20,8 @@ vars:
 models:
   nba_warehouse:
     staging:
-      +database: silver
       +schema: staging
     intermediate:
-      +database: silver
       +schema: intermediate
     marts:
-      +database: gold
       +schema: marts

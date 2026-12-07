@@ -1,10 +1,10 @@
--- Player game logs from stats.nba.com (raw, one row per player per game)
+-- Player game logs from SportsDataverse stats.nba.com Parquet mirror
 select
-    game_id,
-    game_date,
-    season,
-    season_label,
-    season_type,
+    cast(game_id as varchar) as game_id,
+    cast(game_date as date) as game_date,
+    cast(season as varchar) as season,
+    (cast(cast(season as integer) - 1 as varchar) || '-' || right(cast(season as varchar), 2)) as season_label,
+    coalesce(season_type, 'Regular Season') as season_type,
     player_id,
     player_name as player,
     team_id,
@@ -29,6 +29,6 @@ select
     oreb,
     dreb,
     pf
-from {{ source("raw", "player_game_logs") }}
+from {{ source("raw", "sdv_stats_player_game_logs") }}
 where game_id is not null
   and player_id is not null

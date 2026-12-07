@@ -38,9 +38,12 @@ stats.nba.com  →  load.nba  →  bronze_nba.*
 
 ### Automatic loads (cheap)
 
-Daily **GitHub Actions** cron loads SportsDataverse NBA + MBB Parquet into Iceberg
-(`sdv_*` bronze tables) via AWS OIDC — no always-on servers and no live
-`stats.nba.com` calls. See [docs/auto_load.md](docs/auto_load.md).
+Daily **GitHub Actions** crons:
+1. SportsDataverse NBA + MBB → Iceberg bronze (`sdv_*`) at ~7am PT
+2. dbt silver/gold build at ~9am PT (excludes play-by-play)
+
+No always-on servers. See [docs/auto_load.md](docs/auto_load.md). Historical backfill:
+`./scripts/backfill_sportsdataverse.sh`.
 
 ### SportsDataverse (NBA + men's college)
 

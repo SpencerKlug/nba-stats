@@ -1,0 +1,22 @@
+# dbt Charts project config (next to dbt_project.yml).
+# Boards live in charts/; queries reuse the nba_warehouse dbt profile (DuckDB + Glue Iceberg).
+#
+# Run from transform/:
+#   dct validate
+#   dct serve
+#
+# ref() needs a dbt manifest: DBT_PROFILES_DIR=. dbt parse
+
+sources:
+  nba_warehouse:
+    type: dbt_profile
+    profile: nba_warehouse
+    target: iceberg
+    profiles_dir: .
+    target_path: target
+
+server:
+  port: 8080
+
+execution:
+  max_query_duration_seconds: 300

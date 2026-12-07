@@ -4,10 +4,21 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import date
 
 import pandas as pd
 
 log = logging.getLogger(__name__)
+
+
+def current_nba_season(today: date | None = None) -> str:
+    """Return the NBA season end-year used by this repo (e.g. 2026 for 2025-26).
+
+    The NBA season spans October–June. From October onward the end-year is
+    next calendar year; from January–September it is the current calendar year.
+    """
+    d = today or date.today()
+    return str(d.year + 1 if d.month >= 10 else d.year)
 
 
 def to_snake_case(s: str) -> str:

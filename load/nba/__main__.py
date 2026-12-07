@@ -23,7 +23,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Load raw NBA data into Iceberg tables on S3 (AWS Glue)"
     )
-    parser.add_argument("--season", default="2026", help="Season year (e.g. 2026 for 2025-26)")
+    parser.add_argument(
+        "--season",
+        default=utils.current_nba_season(),
+        help="Season end-year (e.g. 2026 for 2025-26); default is the current NBA season",
+    )
     parser.add_argument("--start-season", default=None, help="Backfill start (e.g. 1997)")
     parser.add_argument("--end-season", default=None, help="Backfill end (e.g. 2026)")
     parser.add_argument(

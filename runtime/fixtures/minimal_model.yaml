@@ -1,0 +1,57 @@
+# Tiny Ossie-shaped fixture for unit tests (not the Phase 1 NBA model).
+version: "0.2.0.dev0"
+name: nba_minimal_fixture
+description: Minimal player-game metrics for runtime compile tests
+
+datasets:
+  - name: player_games
+    source: gold_players.fact_player_per_game
+    primary_key: [player_id, game_id]
+    fields:
+      - name: player_id
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: player_id
+      - name: game_id
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: game_id
+      - name: player_name
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: player_name
+        dimension: {}
+      - name: team_abbreviation
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: team_abbreviation
+        dimension: {}
+      - name: season
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: season
+        dimension: {}
+      - name: pts
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: pts
+
+metrics:
+  - name: total_points
+    description: Sum of points scored
+    expression:
+      dialects:
+        - dialect: ANSI_SQL
+          expression: SUM(player_games.pts)
+  - name: games_played
+    description: Number of player-game rows
+    expression:
+      dialects:
+        - dialect: ANSI_SQL
+          expression: COUNT(player_games.player_id)

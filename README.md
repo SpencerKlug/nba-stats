@@ -41,6 +41,17 @@ stats.nba.com  →  load.nba  →  bronze_nba.*
 Daily **GitHub Actions** cron loads bronze (and optionally runs dbt) via AWS OIDC —
 no always-on servers. See [docs/auto_load.md](docs/auto_load.md).
 
+### SportsDataverse (NBA + men's college)
+
+Parquet releases that work from cloud IPs (unlike live `stats.nba.com`):
+
+```bash
+pip install --pre sportsdataverse
+python -m load.sportsdataverse --league both --season 2026
+```
+
+See [docs/sportsdataverse.md](docs/sportsdataverse.md).
+
 ## Setup
 
 ### 1. Python

@@ -1,0 +1,971 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/apache/ossie/main/core-spec/ossie-schema.json
+# Apache Ossie (formerly OSI) semantic model for NBA gold Iceberg tables.
+# Spec version aligned with Ossie 0.3.0.dev0 examples.
+
+version: "0.3.0.dev0"
+
+name: nba_core
+description: >
+  Semantic model over NBA gold Iceberg tables in AWS Glue (AwsDataCatalog):
+  standings, player per-game stats, player dimension, team dimension, and
+  shot attempts. Intended for metric definitions and NL→SQL planning — not a
+  runtime engine.
+
+ai_context:
+  instructions: >
+    Use this model for NBA standings, team, and player analytics. Prefer
+    fact_standings for wins/losses/rank, fact_player_per_game for season
+    averages (PTS/REB/AST and shooting percentages), dim_players for bio and
+    position attributes, dim_teams for team names/abbreviations, and
+    fact_player_shots for make/miss and shot-value questions. Team joins from
+    standings and player facts use team abbreviation (team ↔
+    dim_teams.team_abbreviation). Player joins use player_id (and season when
+    grain requires it). Season values are NBA season end years (e.g. 2026 =
+    2025-26).
+
+datasets:
+  - name: fact_standings
+    source: AwsDataCatalog.gold_standings.fact_standings
+    primary_key: [team]
+    unique_keys:
+      - [team]
+    description: Current team standings with conference rank, W-L, and games back
+    ai_context:
+      synonyms:
+        - standings
+        - league standings
+        - conference standings
+        - team record
+        - W-L table
+
+    fields:
+      - name: team
+        expression:
+          sql: team
+        description: Team abbreviation (e.g. BOS, LAL)
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - team abbrev
+            - team code
+            - franchise abbrev
+
+      - name: conference
+        expression:
+          sql: conference
+        description: Conference (East or West)
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - conf
+            - Eastern Conference
+            - Western Conference
+
+      - name: conf_rank
+        expression:
+          sql: conf_rank
+        description: Rank within conference by wins (1 = best)
+        datatype: Integer
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - conference rank
+            - seed
+            - standing
+            - place in conference
+
+      - name: wins
+        expression:
+          sql: wins
+        description: Season wins
+        datatype: Integer
+        ai_context:
+          synonyms:
+            - W
+            - victories
+            - win count
+
+      - name: losses
+        expression:
+          sql: losses
+        description: Season losses
+        datatype: Integer
+        ai_context:
+          synonyms:
+            - L
+            - defeat count
+            - loss count
+
+      - name: w_l_pct
+        expression:
+          sql: w_l_pct
+        description: Win percentage (wins / games played)
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - win pct
+            - winning percentage
+            - win rate
+            - W-L%
+
+      - name: gb
+        expression:
+          sql: gb
+        description: Games back from conference leader
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - games back
+            - games behind
+            - GB
+
+    metrics:
+      - name: standings_wins
+        expression:
+          sql: SUM(wins)
+        description: Total wins (dataset-scoped; usually one row per team)
+        datatype: Integer
+
+      - name: standings_losses
+        expression:
+          sql: SUM(losses)
+        description: Total losses (dataset-scoped; usually one row per team)
+        datatype: Integer
+
+  - name: fact_player_per_game
+    source: AwsDataCatalog.gold_players.fact_player_per_game
+    primary_key: [player_id, season, team]
+    unique_keys:
+      - [player_id, season, team]
+    description: Season per-game averages for each player-team-season
+    ai_context:
+      synonyms:
+        - player averages
+        - per game stats
+        - player box score averages
+        - season averages
+        - PPG table
+
+    fields:
+      - name: player_id
+        expression:
+          sql: player_id
+        description: NBA person/player ID
+        datatype: Integer
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - person id
+            - nba player id
+
+      - name: player
+        expression:
+          sql: player
+        description: Player display name
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - player name
+            - athlete
+            - baller
+
+      - name: team
+        expression:
+          sql: team
+        description: Team abbreviation for that season
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - team abbrev
+            - club
+            - franchise
+
+      - name: season
+        expression:
+          sql: season
+        description: Season end year (e.g. 2026 for 2025-26)
+        datatype: Integer
+        dimension:
+          is_time: true
+        ai_context:
+          synonyms:
+            - year
+            - season year
+            - nba season
+
+      - name: g
+        expression:
+          sql: g
+        description: Games played
+        datatype: Integer
+        ai_context:
+          synonyms:
+            - games
+            - games played
+            - GP
+
+      - name: mp
+        expression:
+          sql: mp
+        description: Minutes per game
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - minutes
+            - MPG
+            - minutes per game
+
+      - name: pts
+        expression:
+          sql: pts
+        description: Points per game
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - points
+            - PPG
+            - scoring
+            - points per game
+
+      - name: trb
+        expression:
+          sql: trb
+        description: Total rebounds per game
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - rebounds
+            - RPG
+            - boards
+            - rebounds per game
+
+      - name: ast
+        expression:
+          sql: ast
+        description: Assists per game
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - assists
+            - APG
+            - dimes
+            - assists per game
+
+      - name: stl
+        expression:
+          sql: stl
+        description: Steals per game
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - steals
+            - SPG
+            - steals per game
+
+      - name: blk
+        expression:
+          sql: blk
+        description: Blocks per game
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - blocks
+            - BPG
+            - blocks per game
+
+      - name: tov
+        expression:
+          sql: tov
+        description: Turnovers per game
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - turnovers
+            - TOV
+            - turnovers per game
+
+      - name: fg
+        expression:
+          sql: fg
+        description: Field goals made per game
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - FGM
+            - field goals made
+
+      - name: fga
+        expression:
+          sql: fga
+        description: Field goal attempts per game
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - FGA
+            - field goal attempts
+            - shots taken
+
+      - name: fg_pct
+        expression:
+          sql: fg_pct
+        description: Field goal percentage
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - FG%
+            - field goal pct
+            - shooting percentage
+
+      - name: three_p
+        expression:
+          sql: "3p"
+        description: Three-pointers made per game
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - 3PM
+            - threes made
+            - three pointers made
+
+      - name: three_pa
+        expression:
+          sql: "3pa"
+        description: Three-point attempts per game
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - 3PA
+            - threes attempted
+            - three point attempts
+
+      - name: three_p_pct
+        expression:
+          sql: "3p_pct"
+        description: Three-point percentage
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - 3P%
+            - three point pct
+            - three point percentage
+
+      - name: ft
+        expression:
+          sql: ft
+        description: Free throws made per game
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - FTM
+            - free throws made
+
+      - name: fta
+        expression:
+          sql: fta
+        description: Free throw attempts per game
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - FTA
+            - free throw attempts
+
+      - name: ft_pct
+        expression:
+          sql: ft_pct
+        description: Free throw percentage
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - FT%
+            - free throw pct
+
+      - name: orb
+        expression:
+          sql: orb
+        description: Offensive rebounds per game
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - OREB
+            - offensive boards
+
+      - name: drb
+        expression:
+          sql: drb
+        description: Defensive rebounds per game
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - DREB
+            - defensive boards
+
+      - name: pf
+        expression:
+          sql: pf
+        description: Personal fouls per game
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - fouls
+            - personal fouls
+
+  - name: dim_players
+    source: AwsDataCatalog.gold_players.dim_players
+    primary_key: [player_id, season]
+    unique_keys:
+      - [player_id, season]
+    description: Player dimension — one row per player per season with bio attributes
+    ai_context:
+      synonyms:
+        - players
+        - roster
+        - player bios
+        - athlete dimension
+
+    fields:
+      - name: player_id
+        expression:
+          sql: player_id
+        description: NBA person/player ID
+        datatype: Integer
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - person id
+            - nba player id
+
+      - name: player_name
+        expression:
+          sql: player_name
+        description: Display name
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - name
+            - player
+            - athlete name
+
+      - name: team
+        expression:
+          sql: team
+        description: Team abbreviation for the season
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - team abbrev
+            - club
+
+      - name: season
+        expression:
+          sql: season
+        description: Season end year
+        datatype: Integer
+        dimension:
+          is_time: true
+        ai_context:
+          synonyms:
+            - year
+            - nba season
+
+      - name: position
+        expression:
+          sql: position
+        description: Playing position (G, F, C, etc.)
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - pos
+            - role
+            - player position
+
+      - name: height
+        expression:
+          sql: height
+        description: Player height
+        datatype: String
+        dimension:
+          is_time: false
+
+      - name: weight
+        expression:
+          sql: weight
+        description: Player weight
+        datatype: String
+        dimension:
+          is_time: false
+
+      - name: college
+        expression:
+          sql: college
+        description: College / school
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - school
+            - university
+
+      - name: country
+        expression:
+          sql: country
+        description: Country of origin
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - nationality
+            - birth country
+
+      - name: jersey
+        expression:
+          sql: jersey
+        description: Jersey number
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - number
+            - jersey number
+
+      - name: draft_year
+        expression:
+          sql: draft_year
+        description: NBA draft year
+        datatype: String
+        dimension:
+          is_time: false
+
+      - name: first_name
+        expression:
+          sql: first_name
+        description: First name
+        datatype: String
+        dimension:
+          is_time: false
+
+      - name: last_name
+        expression:
+          sql: last_name
+        description: Last name
+        datatype: String
+        dimension:
+          is_time: false
+
+  - name: dim_teams
+    source: AwsDataCatalog.gold_games.dim_teams
+    primary_key: [team_id]
+    unique_keys:
+      - [team_id]
+      - [team_abbreviation]
+    description: Team dimension — id, abbreviation, and name
+    ai_context:
+      synonyms:
+        - teams
+        - franchises
+        - clubs
+        - team directory
+
+    fields:
+      - name: team_id
+        expression:
+          sql: team_id
+        description: NBA team ID
+        datatype: Integer
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - franchise id
+            - nba team id
+
+      - name: team_abbreviation
+        expression:
+          sql: team_abbreviation
+        description: Team abbreviation (e.g. BOS, LAL)
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - abbrev
+            - team code
+            - team short name
+
+      - name: team_name
+        expression:
+          sql: team_name
+        description: Team / nickname (e.g. Celtics, Lakers)
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - nickname
+            - franchise name
+            - club name
+
+  - name: fact_player_shots
+    source: AwsDataCatalog.gold_players.fact_player_shots
+    primary_key: [game_id, action_id]
+    unique_keys:
+      - [game_id, action_id]
+    description: Shot attempts from play-by-play (field goals and free throws)
+    ai_context:
+      synonyms:
+        - shots
+        - shot chart
+        - shot attempts
+        - makes and misses
+        - shooting events
+
+    fields:
+      - name: game_id
+        expression:
+          sql: game_id
+        description: 10-digit NBA game ID
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - game
+            - contest id
+
+      - name: action_id
+        expression:
+          sql: action_id
+        description: Unique action identifier within a game
+        datatype: Integer
+        dimension:
+          is_time: false
+
+      - name: season
+        expression:
+          sql: season
+        description: Season end year
+        datatype: Integer
+        dimension:
+          is_time: true
+        ai_context:
+          synonyms:
+            - year
+            - nba season
+
+      - name: season_type
+        expression:
+          sql: season_type
+        description: Regular Season, Playoffs, etc.
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - game type
+            - playoffs vs regular
+
+      - name: player_id
+        expression:
+          sql: player_id
+        description: Shooter's NBA person/player ID
+        datatype: Integer
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - shooter id
+            - person id
+
+      - name: player_name
+        expression:
+          sql: player_name
+        description: Shooter display name
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - shooter
+            - player
+
+      - name: team
+        expression:
+          sql: team
+        description: Team abbreviation of the shooter
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - team abbrev
+            - shooting team
+
+      - name: is_made_shot
+        expression:
+          sql: is_made_shot
+        description: True when the shot was made
+        datatype: Boolean
+        ai_context:
+          synonyms:
+            - made
+            - make
+            - scored
+
+      - name: is_field_goal
+        expression:
+          sql: is_field_goal
+        description: True for field goal attempts (not free throws)
+        datatype: Boolean
+        ai_context:
+          synonyms:
+            - FG attempt
+            - field goal
+
+      - name: is_free_throw
+        expression:
+          sql: is_free_throw
+        description: True for free throw attempts
+        datatype: Boolean
+        ai_context:
+          synonyms:
+            - FT
+            - free throw
+            - foul shot
+
+      - name: shot_value
+        expression:
+          sql: shot_value
+        description: Point value of the attempt (1, 2, or 3)
+        datatype: Integer
+        ai_context:
+          synonyms:
+            - point value
+            - two or three
+            - shot points
+
+      - name: shot_distance
+        expression:
+          sql: shot_distance
+        description: Distance of the shot
+        datatype: Decimal
+        ai_context:
+          synonyms:
+            - distance
+            - range
+
+      - name: shot_result
+        expression:
+          sql: shot_result
+        description: Result label for the shot
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms:
+            - make or miss
+            - outcome
+
+    metrics:
+      - name: shot_makes_local
+        expression:
+          sql: SUM(CASE WHEN is_made_shot THEN 1 ELSE 0 END)
+        description: Made shots within this dataset
+        datatype: Integer
+
+      - name: shot_attempts_local
+        expression:
+          sql: COUNT(*)
+        description: Shot attempts within this dataset
+        datatype: Integer
+
+relationships:
+  - name: player_per_game_to_players
+    from: fact_player_per_game
+    to: dim_players
+    from_columns: [player_id, season]
+    to_columns: [player_id, season]
+    ai_context:
+      synonyms:
+        - player stats to bio
+        - per game to player dimension
+
+  - name: player_per_game_to_teams
+    from: fact_player_per_game
+    to: dim_teams
+    from_columns: [team]
+    to_columns: [team_abbreviation]
+    ai_context:
+      synonyms:
+        - player team join
+        - per game to team abbreviation
+
+  - name: standings_to_teams
+    from: fact_standings
+    to: dim_teams
+    from_columns: [team]
+    to_columns: [team_abbreviation]
+    ai_context:
+      synonyms:
+        - standings team join
+        - record to franchise
+        - team abbrev to dim_teams
+
+  - name: shots_to_players
+    from: fact_player_shots
+    to: dim_players
+    from_columns: [player_id]
+    to_columns: [player_id]
+    ai_context:
+      synonyms:
+        - shot to shooter
+        - shots to player dimension
+
+  - name: shots_to_teams
+    from: fact_player_shots
+    to: dim_teams
+    from_columns: [team]
+    to_columns: [team_abbreviation]
+    ai_context:
+      synonyms:
+        - shot to team
+        - shooting team join
+
+metrics:
+  - name: wins
+    expression:
+      sql: SUM(fact_standings.wins)
+    description: Total team wins from standings
+    datatype: Integer
+    ai_context:
+      synonyms:
+        - W
+        - victories
+        - win total
+        - how many wins
+
+  - name: losses
+    expression:
+      sql: SUM(fact_standings.losses)
+    description: Total team losses from standings
+    datatype: Integer
+    ai_context:
+      synonyms:
+        - L
+        - defeat total
+        - how many losses
+
+  - name: win_pct
+    expression:
+      sql: SUM(fact_standings.wins) * 1.0 / NULLIF(SUM(fact_standings.wins) + SUM(fact_standings.losses), 0)
+    description: Winning percentage from standings wins and losses
+    datatype: Decimal
+    ai_context:
+      synonyms:
+        - winning percentage
+        - win rate
+        - W-L%
+        - win percentage
+
+  - name: points_per_game
+    expression:
+      sql: AVG(fact_player_per_game.pts)
+    description: Average points per game (player season averages)
+    datatype: Decimal
+    ai_context:
+      synonyms:
+        - PPG
+        - scoring average
+        - points average
+        - average points
+
+  - name: rebounds_per_game
+    expression:
+      sql: AVG(fact_player_per_game.trb)
+    description: Average rebounds per game
+    datatype: Decimal
+    ai_context:
+      synonyms:
+        - RPG
+        - boards per game
+        - rebound average
+        - average rebounds
+
+  - name: assists_per_game
+    expression:
+      sql: AVG(fact_player_per_game.ast)
+    description: Average assists per game
+    datatype: Decimal
+    ai_context:
+      synonyms:
+        - APG
+        - assist average
+        - dimes per game
+        - average assists
+
+  - name: field_goal_pct
+    expression:
+      sql: AVG(fact_player_per_game.fg_pct)
+    description: Average field goal percentage across player-season rows
+    datatype: Decimal
+    ai_context:
+      synonyms:
+        - FG%
+        - field goal percentage
+        - shooting percentage
+        - FG pct
+
+  - name: three_point_pct
+    expression:
+      # Physical column is quoted "3p_pct" in Iceberg; semantic field is three_p_pct.
+      sql: AVG(fact_player_per_game."3p_pct")
+    description: Average three-point percentage across player-season rows
+    datatype: Decimal
+    ai_context:
+      synonyms:
+        - 3P%
+        - three point percentage
+        - from three
+        - three point pct
+
+  - name: shot_makes
+    expression:
+      sql: SUM(CASE WHEN fact_player_shots.is_made_shot THEN 1 ELSE 0 END)
+    description: Count of made shots from play-by-play shot attempts
+    datatype: Integer
+    ai_context:
+      synonyms:
+        - makes
+        - made shots
+        - baskets made
+        - shots made
+
+  - name: shot_attempts
+    expression:
+      sql: COUNT(*)
+    description: Count of shot attempts (field goals and free throws in fact_player_shots)
+    datatype: Integer
+    ai_context:
+      synonyms:
+        - attempts
+        - shots taken
+        - FGA plus FTA
+        - shot volume

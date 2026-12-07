@@ -1,0 +1,102 @@
+# Golden NL questions for the nba_core Ossie semantic model.
+# Fixtures only — no execution required. metrics / group_by / filters name
+# identifiers from semantics/nba_core.yaml.
+
+version: "1"
+model: nba_core
+
+questions:
+  - id: q1_east_standings
+    question: What are the Eastern Conference standings ordered by conference rank?
+    metrics:
+      - wins
+      - losses
+      - win_pct
+    group_by:
+      - fact_standings.team
+      - fact_standings.conference
+      - fact_standings.conf_rank
+      - dim_teams.team_name
+    filters:
+      - field: fact_standings.conference
+        op: eq
+        value: East
+
+  - id: q2_top_scorers
+    question: Who are the top scorers by points per game this season?
+    metrics:
+      - points_per_game
+    group_by:
+      - fact_player_per_game.player
+      - fact_player_per_game.team
+      - fact_player_per_game.season
+    filters:
+      - field: fact_player_per_game.season
+        op: eq
+        value: 2026
+
+  - id: q3_lakers_record
+    question: What is the Lakers win-loss record and winning percentage?
+    metrics:
+      - wins
+      - losses
+      - win_pct
+    group_by:
+      - fact_standings.team
+      - dim_teams.team_name
+    filters:
+      - field: dim_teams.team_abbreviation
+        op: eq
+        value: LAL
+
+  - id: q4_guards_ast_rpg
+    question: Average assists and rebounds per game for guards this season?
+    metrics:
+      - assists_per_game
+      - rebounds_per_game
+    group_by:
+      - dim_players.position
+      - fact_player_per_game.season
+    filters:
+      - field: dim_players.position
+        op: contains
+        value: G
+      - field: fact_player_per_game.season
+        op: eq
+        value: 2026
+
+  - id: q5_team_fg_pct
+    question: Which teams shoot the highest field goal percentage?
+    metrics:
+      - field_goal_pct
+    group_by:
+      - fact_player_per_game.team
+      - dim_teams.team_name
+    filters: []
+
+  - id: q6_three_point_leaders
+    question: Who has the best three-point percentage among players with meaningful volume?
+    metrics:
+      - three_point_pct
+    group_by:
+      - fact_player_per_game.player
+      - fact_player_per_game.team
+      - fact_player_per_game.season
+    filters:
+      - field: fact_player_per_game.g
+        op: gte
+        value: 20
+
+  - id: q7_shot_makes_by_player
+    question: How many made shots and attempts does each player have in the regular season?
+    metrics:
+      - shot_makes
+      - shot_attempts
+    group_by:
+      - fact_player_shots.player_name
+      - fact_player_shots.team
+      - fact_player_shots.season
+    filters:
+      - field: fact_player_shots.season_type
+        op: eq
+        value: Regular Season

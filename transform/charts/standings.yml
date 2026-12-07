@@ -1,0 +1,108 @@
+# yaml-language-server: $schema=https://docs.dbtcharts.com/schema/board.json
+title: NBA Standings
+notes: |
+  Conference standings from gold.fact_standings (wins, losses, W-L%, rank, GB).
+  Filter East/West with the conference control. Requires dbt parse so ref() resolves.
+
+source: nba_warehouse
+
+variables:
+  conference:
+    default: East
+    options:
+      static: [East, West]
+
+queries:
+  standings:
+    notes: Full conference table ordered by conf_rank.
+    sql: |
+      select
+        conf_rank,
+        team,
+        conference,
+        wins,
+        losses,
+        w_l_pct,
+        gb
+      from {{ ref('fact_standings') }}
+      where {{ filter('conference', conference) }}
+      order by conf_rank
+
+  top_teams:
+    notes: Top five teams in the selected conference by wins (bar chart).
+    sql: |
+      select
+        team,
+        wins,
+        losses,
+        w_l_pct
+      from {{ ref('fact_standings') }}
+      where {{ filter('conference', conference) }}
+      order by wins desc, losses asc, team asc
+      limit 5
+
+  leader:
+    notes: Conference leader KPI row.
+    sql: |
+      select
+        team,
+        wins,
+        losses,
+        w_l_pct,
+        gb
+      from {{ ref('fact_standings') }}
+      where {{ filter('conference', conference) }}
+        and conf_rank = 1
+
+charts:
+  leader_team:
+    type: kpi
+    query: leader
+    label: Conference Leader
+    value: team
+
+  leader_wins:
+    type: kpi
+    query: leader
+    label: Wins
+    value: wins
+
+  leader_pct:
+    type: kpi
+    query: leader
+    label: Win Pct
+    value: w_l_pct
+    style:
+      value:
+        format: ".0%"
+
+  wins_bar:
+    type: bar
+    query: top_teams
+    title: Top Teams by Wins
+    x: team
+    y: wins
+
+  standings_table:
+    type: table
+    query: standings
+    title: Standings
+    style:
+      columns:
+        conf_rank:
+          label: "#"
+        w_l_pct:
+          label: W-L%
+          format: ".0%"
+        gb:
+          label: GB
+
+rows:
+  - cols:
+      - leader_team
+      - leader_wins
+      - leader_pct
+
+  - wins_bar
+
+  - standings_table

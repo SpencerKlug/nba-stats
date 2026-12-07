@@ -13,3 +13,5 @@ dbt-duckdb
 PyYAML>=6.0
 dosi-engine>=0.2.2; python_version >= "3.12"
 pytest>=7.0
+# Optional: official MCP SDK — nl/mcp_server.py ships a stdio JSON-RPC stub without it.
+# mcp>=1.0.0

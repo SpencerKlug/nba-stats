@@ -1,0 +1,98 @@
+# yaml-language-server: $schema=https://docs.dbtcharts.com/schema/board.json
+title: Player PPG Leaders
+notes: |
+  Top points-per-game leaders from gold.fact_player_per_game.
+  Default season matches dbt_project vars.season (2026). Requires dbt parse for ref().
+
+source: nba_warehouse
+
+variables:
+  season:
+    default: "2026"
+    options:
+      static: ["2026", "2025", "2024"]
+
+queries:
+  ppg_leaders:
+    notes: Top 15 scorers by PPG for the selected season (min 10 games).
+    sql: |
+      select
+        player,
+        team,
+        season,
+        g,
+        pts,
+        mp,
+        trb,
+        ast
+      from {{ ref('fact_player_per_game') }}
+      where {{ filter('season', season) }}
+        and g >= 10
+      order by pts desc, g desc, player asc
+      limit 15
+
+  top_scorer:
+    notes: Season PPG leader KPI.
+    sql: |
+      select
+        player,
+        team,
+        pts,
+        g
+      from {{ ref('fact_player_per_game') }}
+      where {{ filter('season', season) }}
+        and g >= 10
+      order by pts desc, g desc, player asc
+      limit 1
+
+charts:
+  leader_player:
+    type: kpi
+    query: top_scorer
+    label: PPG Leader
+    value: player
+
+  leader_ppg:
+    type: kpi
+    query: top_scorer
+    label: Points Per Game
+    value: pts
+
+  leader_games:
+    type: kpi
+    query: top_scorer
+    label: Games
+    value: g
+
+  ppg_bar:
+    type: bar
+    query: ppg_leaders
+    title: Top PPG
+    x: player
+    y: pts
+    height: 420
+
+  ppg_table:
+    type: table
+    query: ppg_leaders
+    title: Scoring Leaders
+    style:
+      columns:
+        pts:
+          label: PPG
+        mp:
+          label: MP
+        trb:
+          label: TRB
+        ast:
+          label: AST
+
+rows:
+  - cols:
+      - leader_player
+      - leader_ppg
+      - leader_games
+
+  - ppg_bar
+
+  - ppg_table

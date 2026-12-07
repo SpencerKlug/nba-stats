@@ -1,6 +1,8 @@
-# Minimal deps for `python -m load.nba` → Iceberg on S3/Glue.
+# Minimal deps for bronze loads → Iceberg on S3/Glue.
 # Keeps GitHub Actions installs small (no Playwright, dbt, or NL extras).
 requests>=2.28.0
 pandas>=2.0.0
 pyiceberg[glue,s3fs,pyarrow]>=0.11.0
 pydantic>=2.12.5
+# Parquet releases (NBA + MBB) — works from cloud IPs
+sportsdataverse>=0.2.0b1

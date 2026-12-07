@@ -1,0 +1,51 @@
+[
+  {
+    "id": "eastern_standings",
+    "question": "What are Eastern Conference standings?",
+    "expected": {
+      "metrics": ["wins", "losses", "win_pct"],
+      "group_by": ["team"],
+      "filters": [
+        {"field": "conference", "op": "=", "value": "East"}
+      ]
+    }
+  },
+  {
+    "id": "ppg_leaders",
+    "question": "Who are the PPG leaders?",
+    "expected": {
+      "metrics": ["points_per_game"],
+      "group_by": ["player"],
+      "filters": []
+    }
+  },
+  {
+    "id": "western_win_pct",
+    "question": "Show win percentage for Western Conference teams",
+    "expected": {
+      "metrics": ["win_pct"],
+      "group_by": ["team"],
+      "filters": [
+        {"field": "conference", "op": "=", "value": "West"}
+      ]
+    }
+  },
+  {
+    "id": "apg_leaders",
+    "question": "Top assists per game leaders",
+    "expected": {
+      "metrics": ["assists_per_game"],
+      "group_by": ["player"],
+      "filters": []
+    }
+  },
+  {
+    "id": "three_point_pct_by_player",
+    "question": "What is three point percentage by player?",
+    "expected": {
+      "metrics": ["three_point_pct"],
+      "group_by": ["player"],
+      "filters": []
+    }
+  }
+]

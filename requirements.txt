@@ -10,3 +10,6 @@ duckdb>=0.9.0
 pyiceberg[glue,s3fs,pyarrow]>=0.11.0
 dbt-core>=1.11.4
 dbt-duckdb
+PyYAML>=6.0
+# Optional: official MCP SDK — nl/mcp_server.py ships a stdio JSON-RPC stub without it.
+# mcp>=1.0.0

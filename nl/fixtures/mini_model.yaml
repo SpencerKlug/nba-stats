@@ -1,0 +1,164 @@
+# Tiny Ossie-shaped model for NL unit tests (not a full Phase 1 model).
+version: "0.3.0.dev0"
+name: nba_mini_fixture
+description: Minimal standings + scoring model for synonym resolution tests
+ai_context:
+  instructions: "Use only these governed metrics for natural-language asks."
+
+datasets:
+  - name: fact_standings
+    source: AwsDataCatalog.gold_standings.fact_standings
+    primary_key: [team, season]
+    description: Team standings by conference
+    ai_context:
+      synonyms:
+        - standings
+        - league table
+    fields:
+      - name: team
+        expression:
+          sql: team
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms: [team, club, franchise]
+      - name: conference
+        expression:
+          sql: conference
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms: [conference, conf]
+      - name: season
+        expression:
+          sql: season
+        datatype: String
+        dimension:
+          is_time: true
+        ai_context:
+          synonyms: [season, year]
+      - name: wins
+        expression:
+          sql: wins
+        datatype: Integer
+      - name: losses
+        expression:
+          sql: losses
+        datatype: Integer
+      - name: w_l_pct
+        expression:
+          sql: w_l_pct
+        datatype: Decimal
+
+  - name: fact_player_per_game
+    source: AwsDataCatalog.gold_players.fact_player_per_game
+    primary_key: [player_id, season, team]
+    description: Player per-game averages
+    fields:
+      - name: player
+        expression:
+          sql: player
+        datatype: String
+        dimension:
+          is_time: false
+        ai_context:
+          synonyms: [player, player name, athlete]
+      - name: team
+        expression:
+          sql: team
+        datatype: String
+        dimension:
+          is_time: false
+      - name: season
+        expression:
+          sql: season
+        datatype: String
+        dimension:
+          is_time: true
+      - name: pts
+        expression:
+          sql: pts
+        datatype: Decimal
+      - name: trb
+        expression:
+          sql: trb
+        datatype: Decimal
+      - name: ast
+        expression:
+          sql: ast
+        datatype: Decimal
+      - name: fg_pct
+        expression:
+          sql: fg_pct
+        datatype: Decimal
+      - name: three_p_pct
+        expression:
+          sql: "3p_pct"
+        datatype: Decimal
+
+metrics:
+  - name: wins
+    expression:
+      sql: SUM(fact_standings.wins)
+    description: Total wins
+    datatype: Integer
+    ai_context:
+      synonyms: [wins, victories, W]
+
+  - name: losses
+    expression:
+      sql: SUM(fact_standings.losses)
+    description: Total losses
+    datatype: Integer
+    ai_context:
+      synonyms: [losses, L, defeats]
+
+  - name: win_pct
+    expression:
+      sql: AVG(fact_standings.w_l_pct)
+    description: Win percentage
+    datatype: Decimal
+    ai_context:
+      synonyms: [win percentage, win pct, winning percentage, W-L%]
+
+  - name: points_per_game
+    expression:
+      sql: AVG(fact_player_per_game.pts)
+    description: Points per game
+    datatype: Decimal
+    ai_context:
+      synonyms: [PPG, points per game, scoring average]
+
+  - name: rebounds_per_game
+    expression:
+      sql: AVG(fact_player_per_game.trb)
+    description: Rebounds per game
+    datatype: Decimal
+    ai_context:
+      synonyms: [RPG, rebounds per game, boards]
+
+  - name: assists_per_game
+    expression:
+      sql: AVG(fact_player_per_game.ast)
+    description: Assists per game
+    datatype: Decimal
+    ai_context:
+      synonyms: [APG, assists per game, assists]
+
+  - name: field_goal_pct
+    expression:
+      sql: AVG(fact_player_per_game.fg_pct)
+    description: Field goal percentage
+    datatype: Decimal
+    ai_context:
+      synonyms: [FG%, field goal percentage, field goal pct]
+
+  - name: three_point_pct
+    expression:
+      sql: AVG(fact_player_per_game.three_p_pct)
+    description: Three-point percentage
+    datatype: Decimal
+    ai_context:
+      synonyms: [3P%, three point percentage, three-point pct, 3PT%]

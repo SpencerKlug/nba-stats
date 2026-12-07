@@ -1,0 +1,17 @@
+# Example runtime datasource config for Ossie metric execute.
+# Copy to runtime/config.yml (gitignored locally) and fill placeholders.
+
+athena:
+  region: us-west-2
+  catalog: AwsDataCatalog
+  workgroup: primary
+  # Glue / Athena database that holds the tables referenced by model sources.
+  # Example medallion DBs: gold_players, gold_standings, bronze_nba
+  database: gold_players
+  # Required for boto3 path; awswrangler can use the workgroup default.
+  output_location: s3://YOUR_BUCKET/athena-results/
+
+duckdb:
+  region: us-west-2
+  # When true (default), attach Glue Iceberg via load.modules.iceberg.connect_duckdb
+  attach_iceberg: true

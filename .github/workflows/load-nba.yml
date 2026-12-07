@@ -1,14 +1,14 @@
 # Extremely cheap automatic bronze load: GitHub Actions cron (~$0 compute)
-# writes Iceberg tables on S3/Glue. AWS access via OIDC (no long-lived keys).
+# pulls SportsDataverse Parquet (NBA + men's college) into Iceberg on S3/Glue.
+# AWS access via OIDC (no long-lived keys). Works from cloud IPs (unlike stats.nba.com).
 #
 # One-time setup: docs/auto_load.md
 
-name: Load NBA → Iceberg
+name: Load SportsDataverse → Iceberg
 
 on:
   schedule:
     # ~7:00 AM America/Los_Angeles during standard time (15:00 UTC).
-    # Covers late West Coast games; season-idempotent so re-runs are safe.
     - cron: "0 15 * * *"
   workflow_dispatch:
     inputs:
@@ -16,23 +16,27 @@ on:
         description: "Season end-year (blank = auto, e.g. 2026 for 2025-26)"
         required: false
         default: ""
-      season_type:
-        description: "NBA season type"
+      league:
+        description: "League(s) to load"
         required: false
-        default: "Regular Season"
+        default: both
         type: choice
         options:
-          - Regular Season
-          - Playoffs
-          - Pre Season
-          - All Star
-      run_dbt:
-        description: "Also run dbt build (silver/gold)"
+          - both
+          - nba
+          - mbb
+      include_heavy:
+        description: "Also load large pbp/shots datasets"
         required: false
-        default: true
+        default: false
+        type: boolean
+      run_dbt:
+        description: "Also run dbt build (silver/gold; still reads legacy bronze models)"
+        required: false
+        default: false
         type: boolean
       dataset:
-        description: "Optional single dataset name (blank = all)"
+        description: "Optional single dataset (blank = daily core set)"
         required: false
         default: ""
 
@@ -41,12 +45,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: load-nba
+  group: load-sportsdataverse
   cancel-in-progress: false
 
 jobs:
   load:
-    name: Bronze load
+    name: Bronze load (SportsDataverse)
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -54,6 +58,19 @@ jobs:
       NBA_S3_REGION: ${{ vars.NBA_S3_REGION || 'us-west-2' }}
       NBA_S3_ICEBERG_PREFIX: ${{ vars.NBA_S3_ICEBERG_PREFIX || 'iceberg' }}
       AWS_REGION: ${{ vars.NBA_S3_REGION || 'us-west-2' }}
+      # Core daily set (no pbp/shots — those are large; enable via include_heavy).
+      SDV_CORE_DATASETS: >-
+        schedule
+        player_boxscore
+        team_boxscore
+        standings
+        rosters
+      SDV_NBA_EXTRA: >-
+        stats_player_game_logs
+        stats_team_boxscores
+      SDV_HEAVY: >-
+        shots
+        pbp
     steps:
       - uses: actions/checkout@v4
 
@@ -64,7 +81,8 @@ jobs:
           cache-dependency-path: requirements-load.txt
 
       - name: Install load dependencies
-        run: pip install -r requirements-load.txt
+        # --pre needed for sportsdataverse beta wheels
+        run: pip install --pre -r requirements-load.txt
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
@@ -81,24 +99,59 @@ jobs:
             echo "value=$(python -c 'from load.modules.utils import current_nba_season; print(current_nba_season())')" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Load NBA → bronze Iceberg
+      - name: Load SportsDataverse → bronze Iceberg
         env:
           SEASON: ${{ steps.season.outputs.value }}
-          SEASON_TYPE: ${{ inputs.season_type || 'Regular Season' }}
+          LEAGUE: ${{ inputs.league || 'both' }}
           DATASET: ${{ inputs.dataset || '' }}
+          INCLUDE_HEAVY: ${{ inputs.include_heavy || false }}
         run: |
           set -euo pipefail
-          args=(--season "$SEASON" --season-type "$SEASON_TYPE")
-          if [ -n "$DATASET" ]; then
-            args+=(--dataset "$DATASET")
-          fi
-          echo "Loading season=$SEASON season_type=$SEASON_TYPE dataset=${DATASET:-all}"
-          python -m load.nba "${args[@]}"
+
+          run_league() {
+            local league="$1"
+            local args=(--league "$league" --season "$SEASON")
+
+            if [ -n "$DATASET" ]; then
+              args+=(--dataset "$DATASET")
+            else
+              for d in $SDV_CORE_DATASETS; do
+                args+=(--dataset "$d")
+              done
+              if [ "$league" = "nba" ]; then
+                for d in $SDV_NBA_EXTRA; do
+                  args+=(--dataset "$d")
+                done
+              fi
+              if [ "$INCLUDE_HEAVY" = "true" ]; then
+                for d in $SDV_HEAVY; do
+                  args+=(--dataset "$d")
+                done
+              fi
+            fi
+
+            echo "=== SportsDataverse ${args[*]} ==="
+            python -m load.sportsdataverse "${args[@]}"
+          }
+
+          case "$LEAGUE" in
+            both)
+              run_league nba
+              run_league mbb
+              ;;
+            nba|mbb)
+              run_league "$LEAGUE"
+              ;;
+            *)
+              echo "Unknown league: $LEAGUE" >&2
+              exit 1
+              ;;
+          esac
 
   dbt:
     name: dbt silver/gold
     needs: load
-    if: ${{ github.event_name == 'schedule' || inputs.run_dbt }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_dbt }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -119,7 +172,7 @@ jobs:
 
       - name: Install dbt + Iceberg deps
         run: |
-          pip install -r requirements-load.txt
+          pip install --pre -r requirements-load.txt
           pip install "dbt-core>=1.11.4" dbt-duckdb duckdb PyYAML
 
       - name: Configure AWS credentials (OIDC)

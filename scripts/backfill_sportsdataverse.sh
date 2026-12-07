@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Backfill SportsDataverse NBA + MBB core tables into Iceberg as far as releases go.
+# Runs one season at a time so a single failure does not abort the whole history.
 # ESPN loaders: ~2002-present. stats.nba.com Parquet mirrors: ~1997-present (NBA only).
-set -euo pipefail
+set -uo pipefail
 cd "$(dirname "$0")/.."
 
 NBA_START="${NBA_START:-2002}"
@@ -21,25 +22,37 @@ echo "NBA ESPN core: ${NBA_START}-${END}"
 echo "NBA stats logs: ${NBA_STATS_START}-${END}"
 echo "MBB ESPN core: ${MBB_START}-${END}"
 
-run_load() {
+failures=0
+
+run_season() {
   local league="$1"
-  local start="$2"
+  local season="$2"
   shift 2
-  local args=(--league "$league" --start-season "$start" --end-season "$END")
+  local args=(--league "$league" --season "$season")
   for d in "$@"; do
     args+=(--dataset "$d")
   done
   echo "=== ${args[*]} ==="
-  "$PY" -m load.sportsdataverse "${args[@]}"
+  if ! PYTHONUNBUFFERED=1 "$PY" -m load.sportsdataverse "${args[@]}"; then
+    echo "WARN: failed ${league} season=${season}" >&2
+    failures=$((failures + 1))
+  fi
 }
 
-run_load nba "$NBA_START" \
-  schedule player_boxscore team_boxscore standings rosters
+for season in $(seq "$NBA_START" "$END"); do
+  run_season nba "$season" \
+    schedule player_boxscore team_boxscore standings rosters
+done
 
-run_load nba "$NBA_STATS_START" \
-  stats_player_game_logs stats_team_boxscores
+for season in $(seq "$NBA_STATS_START" "$END"); do
+  run_season nba "$season" \
+    stats_player_game_logs stats_team_boxscores
+done
 
-run_load mbb "$MBB_START" \
-  schedule player_boxscore team_boxscore standings rosters
+for season in $(seq "$MBB_START" "$END"); do
+  run_season mbb "$season" \
+    schedule player_boxscore team_boxscore standings rosters
+done
 
-echo "Backfill complete."
+echo "Backfill complete (season failures=${failures})."
+exit 0

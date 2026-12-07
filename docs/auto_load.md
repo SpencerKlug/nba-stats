@@ -9,10 +9,14 @@ Workflow: [`.github/workflows/load-nba.yml`](../.github/workflows/load-nba.yml)
 | Step | What it does |
 |------|----------------|
 | Schedule `0 15 * * *` | Daily bronze load (~7am PT) |
-| `workflow_dispatch` | Manual run (pick season / skip dbt) |
+| `workflow_dispatch` | Manual run (league / season / heavy datasets / dbt) |
 | OIDC → IAM role | Temporary AWS creds (no access keys in GitHub) |
-| `python -m load.nba` | Season-idempotent write to `bronze_nba` Iceberg |
-| `dbt build` | Rebuilds silver/gold after a successful load |
+| `python -m load.sportsdataverse` | NBA + MBB Parquet → `bronze_nba` / `bronze_ncaa` (`sdv_*`) |
+| `dbt build` | Optional (manual only); silver/gold still target legacy bronze models |
+
+Daily core datasets (both leagues): schedule, player/team boxscore, standings, rosters.
+NBA also loads `stats_player_game_logs` and `stats_team_boxscores`. Enable **include_heavy**
+for pbp/shots. See [sportsdataverse.md](sportsdataverse.md).
 
 ## One-time AWS setup (OIDC)
 

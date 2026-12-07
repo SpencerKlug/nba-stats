@@ -52,6 +52,11 @@ plus Parquet mirrors of stats.nba.com game logs / team boxscores.
 
 PBP/shots are large — start with schedule + boxscores if you want a quick smoke test.
 
+## GitHub Actions (daily)
+
+The workflow **Load SportsDataverse → Iceberg** runs this loader on a cron for NBA + MBB.
+See [auto_load.md](auto_load.md). After merge to `main`, check **Actions** for green runs.
+
 ## Upstream docs
 
 - Python: https://py.sportsdataverse.org/

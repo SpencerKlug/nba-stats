@@ -16,6 +16,23 @@ on:
         description: "Season end-year (blank = auto, e.g. 2026 for 2025-26)"
         required: false
         default: ""
+      backfill:
+        description: "Historical backfill (season-by-season via scripts/backfill_sportsdataverse.sh)"
+        required: false
+        default: false
+        type: boolean
+      nba_start:
+        description: "Backfill: NBA ESPN core start season (default 2002)"
+        required: false
+        default: "2002"
+      nba_stats_start:
+        description: "Backfill: NBA stats logs start season (default 1997)"
+        required: false
+        default: "1997"
+      mbb_start:
+        description: "Backfill: MBB ESPN core start season (default 2002)"
+        required: false
+        default: "2002"
       league:
         description: "League(s) to load"
         required: false
@@ -31,7 +48,7 @@ on:
         default: false
         type: boolean
       run_dbt:
-        description: "Also run dbt build (silver/gold; still reads legacy bronze models)"
+        description: "Also run dbt build after load"
         required: false
         default: false
         type: boolean
@@ -52,7 +69,8 @@ jobs:
   load:
     name: Bronze load (SportsDataverse)
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # Historical backfill can take 1–2h for NBA+MBB core tables.
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.backfill == 'true' && 360 || 120 }}
     env:
       NBA_S3_BUCKET: ${{ vars.NBA_S3_BUCKET || 'nba-talk-to-data' }}
       NBA_S3_REGION: ${{ vars.NBA_S3_REGION || 'us-west-2' }}
@@ -99,7 +117,20 @@ jobs:
             echo "value=$(python -c 'from load.modules.utils import current_nba_season; print(current_nba_season())')" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Historical backfill (NBA + MBB)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.backfill == true }}
+        env:
+          NBA_START: ${{ inputs.nba_start || '2002' }}
+          NBA_STATS_START: ${{ inputs.nba_stats_start || '1997' }}
+          MBB_START: ${{ inputs.mbb_start || '2002' }}
+          END_OVERRIDE: ${{ inputs.season || '' }}
+        run: |
+          set -euo pipefail
+          chmod +x scripts/backfill_sportsdataverse.sh
+          PYTHONUNBUFFERED=1 ./scripts/backfill_sportsdataverse.sh
+
       - name: Load SportsDataverse → bronze Iceberg
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.backfill != true }}
         env:
           SEASON: ${{ steps.season.outputs.value }}
           LEAGUE: ${{ inputs.league || 'both' }}

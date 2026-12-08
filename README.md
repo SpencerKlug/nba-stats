@@ -7,6 +7,10 @@ warehouse file.
 
 ## Architecture
 
+![NBA Stats architecture](docs/images/architecture.jpg)
+
+SportsDataverse (NBA + MBB) → GitHub Actions → Iceberg bronze (`sdv_*`) → dbt silver/gold → Ossie / Athena / NL ask / dbt Charts.
+
 Medallion layers with schemas (sources in bronze, domains in silver/gold).
 
 AWS Glue only supports **single-level** namespaces, so each layer+schema pair is one

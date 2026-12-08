@@ -6,6 +6,8 @@ with wins_losses as (
         count(*) filter (where upper(wl) = 'L') as losses
     from {{ ref("stg_games") }}
     where wl in ('W', 'L')
+      and season = '{{ var("season") }}'
+      and season_type = 'Regular Season'
     group by team
 ),
 

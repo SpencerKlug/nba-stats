@@ -1,0 +1,70 @@
+# Daily dbt build of silver/gold Iceberg marts after SportsDataverse bronze load.
+# Excludes play-by-play models until sdv_pbp is regularly backfilled.
+
+name: dbt silver/gold
+
+on:
+  schedule:
+    # ~9:00 AM PT (17:00 UTC) — ~2h after SportsDataverse bronze cron
+    - cron: "0 17 * * *"
+  workflow_dispatch:
+    inputs:
+      season:
+        description: "dbt var season end-year (blank = project default)"
+        required: false
+        default: ""
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: dbt-build
+  cancel-in-progress: false
+
+jobs:
+  dbt:
+    name: dbt build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      NBA_S3_BUCKET: ${{ vars.NBA_S3_BUCKET || 'nba-talk-to-data' }}
+      NBA_S3_REGION: ${{ vars.NBA_S3_REGION || 'us-west-2' }}
+      AWS_REGION: ${{ vars.NBA_S3_REGION || 'us-west-2' }}
+      DBT_PROFILES_DIR: transform
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-load.txt
+            requirements.txt
+
+      - name: Install dbt + Iceberg deps
+        run: |
+          pip install --pre -r requirements-load.txt
+          pip install "dbt-core>=1.11.4" dbt-duckdb duckdb PyYAML
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: dbt deps + build
+        env:
+          SEASON: ${{ inputs.season || '' }}
+        run: |
+          set -euo pipefail
+          dbt deps --project-dir transform
+          args=(build --project-dir transform
+            --exclude path:models/silver/playbyplay path:models/gold/playbyplay
+          )
+          if [ -n "$SEASON" ]; then
+            args+=(--vars "{\"season\": \"$SEASON\"}")
+          fi
+          echo "Running: dbt ${args[*]}"
+          dbt "${args[@]}"

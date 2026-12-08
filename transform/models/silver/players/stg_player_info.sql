@@ -1,19 +1,18 @@
--- Player bio from commonplayerinfo (height, weight, school, draft)
+-- Player bio from SportsDataverse ESPN rosters (replaces commonplayerinfo)
 select
-    person_id as player_id,
-    display_first_last as player_name,
+    athlete_id as player_id,
     first_name,
     last_name,
-    birthdate,
-    school as college,
-    country,
-    height,
-    weight,
-    position,
+    cast(date_of_birth as varchar) as birthdate,
+    cast(null as varchar) as college,
+    birth_place_country as country,
+    cast(height as varchar) as height,
+    cast(weight as varchar) as weight,
+    coalesce(position_name, position_abbreviation) as position,
     jersey,
-    coalesce(draft_year::varchar, '') as draft_year,
-    coalesce(draft_round::varchar, '') as draft_round,
-    coalesce(draft_number::varchar, '') as draft_pick,
-    season
-from {{ source("raw", "player_info") }}
-where person_id is not null
+    cast(null as varchar) as draft_year,
+    cast(null as varchar) as draft_round,
+    cast(null as varchar) as draft_pick,
+    cast(season as varchar) as season
+from {{ source("raw", "sdv_rosters") }}
+where athlete_id is not null

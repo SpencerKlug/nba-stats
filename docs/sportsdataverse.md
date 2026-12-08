@@ -54,8 +54,18 @@ PBP/shots are large — start with schedule + boxscores if you want a quick smok
 
 ## GitHub Actions (daily)
 
-The workflow **Load SportsDataverse → Iceberg** runs this loader on a cron for NBA + MBB.
-See [auto_load.md](auto_load.md). After merge to `main`, check **Actions** for green runs.
+- **Load SportsDataverse → Iceberg** — bronze `sdv_*` for NBA + MBB (`0 15 * * *`)
+- **dbt silver/gold** — rebuilds marts from `sdv_*` (`0 17 * * *`), excluding play-by-play
+
+See [auto_load.md](auto_load.md).
+
+## Historical backfill
+
+```bash
+./scripts/backfill_sportsdataverse.sh
+```
+
+Covers ESPN core tables from ~2002 and NBA stats game-log Parquet from ~1997 through the current season.
 
 ## Upstream docs
 

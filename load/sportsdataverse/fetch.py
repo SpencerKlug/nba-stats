@@ -211,8 +211,13 @@ def load_league_tables(
         log.info("SportsDataverse %s.%s season=%s", league, name, season)
         try:
             raw = _call_loader(loaders[name], [season_i])
-        except Exception:
-            log.exception("Failed loading %s.%s — skipping", league, name)
+        except Exception as exc:
+            # Many loaders only publish recent seasons (e.g. NBA rosters >= 2025).
+            err_name = type(exc).__name__
+            if err_name == "SeasonNotFoundError" or "cannot be less than" in str(exc):
+                log.warning("Skipping %s.%s season=%s (%s)", league, name, season, exc)
+            else:
+                log.exception("Failed loading %s.%s — skipping", league, name)
             continue
         prepared = _prepare_df(raw, season)
         key = f"sdv_{name}"

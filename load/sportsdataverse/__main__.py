@@ -128,12 +128,21 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             assert wh is not None
             # season_type=None → overwrite the whole season slice (ESPN types stay as columns).
-            warehouse.write_for_season(
-                wh, tables, season=season, source=source, season_type=None
-            )
+            try:
+                warehouse.write_for_season(
+                    wh, tables, season=season, source=source, season_type=None
+                )
+            except Exception:
+                log.exception(
+                    "Iceberg write failed for %s season=%s — continuing",
+                    league,
+                    season,
+                )
+                continue
 
     log.info("Done.")
     return 0
+
 
 
 if __name__ == "__main__":

@@ -60,8 +60,11 @@ jobs:
         run: |
           set -euo pipefail
           dbt deps --project-dir transform
+          # Exclude PBP until sdv_pbp is loaded. Also exclude fact_player_shots
+          # (depends on int_playbyplay). --exclude alone is not enough for parse:
+          # sources.yml must still declare playbyplay / sdv_pbp.
           args=(build --project-dir transform
-            --exclude path:models/silver/playbyplay path:models/gold/playbyplay
+            --exclude path:models/silver/playbyplay path:models/gold/playbyplay fact_player_shots
           )
           if [ -n "$SEASON" ]; then
             args+=(--vars "{\"season\": \"$SEASON\"}")

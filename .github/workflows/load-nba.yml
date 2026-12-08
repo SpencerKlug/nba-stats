@@ -214,5 +214,7 @@ jobs:
 
       - name: dbt deps + build
         run: |
+          set -euo pipefail
           dbt deps --project-dir transform
-          dbt build --project-dir transform
+          dbt build --project-dir transform \
+            --exclude path:models/silver/playbyplay path:models/gold/playbyplay fact_player_shots

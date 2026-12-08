@@ -23,3 +23,12 @@ sources:
         description: ESPN standings snapshots
       - name: sdv_stats_team_boxscores
         description: stats.nba.com team box scores via SportsDataverse Parquet
+      - name: sdv_pbp
+        description: >
+          SportsDataverse play-by-play (heavy). Not in the daily core load;
+          enable include_heavy / backfill before building playbyplay models.
+      - name: playbyplay
+        description: >
+          Legacy stats.nba.com playbyplayv3 Iceberg table. Still referenced by
+          stg_playbyplay; daily dbt cron excludes play-by-play until remapped
+          onto sdv_pbp.

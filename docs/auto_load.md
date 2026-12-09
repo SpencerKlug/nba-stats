@@ -80,6 +80,7 @@ dbt cron workflow: [`.github/workflows/dbt-build.yml`](../.github/workflows/dbt-
       "Sid": "GlueCatalog",
       "Effect": "Allow",
       "Action": [
+        "glue:GetCatalog",
         "glue:GetDatabase",
         "glue:GetDatabases",
         "glue:CreateDatabase",
@@ -89,6 +90,12 @@ dbt cron workflow: [`.github/workflows/dbt-build.yml`](../.github/workflows/dbt-
         "glue:UpdateTable",
         "glue:DeleteTable"
       ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "LakeFormationDataAccess",
+      "Effect": "Allow",
+      "Action": ["lakeformation:GetDataAccess"],
       "Resource": "*"
     }
   ]

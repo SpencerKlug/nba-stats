@@ -1,6 +1,6 @@
 -- Player list derived from SportsDataverse ESPN rosters
 select
-    athlete_id as player_id,
+    cast(athlete_id as varchar) as player_id,
     coalesce(display_name, full_name) as player_name,
     coalesce(short_name, display_name, full_name) as player_name_sort,
     coalesce(cast(team_id as varchar), '') as team_id,

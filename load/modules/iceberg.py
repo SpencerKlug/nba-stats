@@ -398,6 +398,7 @@ def publish_arrow(
         warehouse_prefix=warehouse_prefix,
         catalog=catalog,
     )
+    identifier = f"{namespace}.{table_name}"
     table = _ensure_table(
         catalog,
         namespace,
@@ -406,6 +407,31 @@ def publish_arrow(
         location,
         partition_cols=partition_by,
     )
-    aligned = _align_to_table(arrow_table, table)
+    try:
+        aligned = _align_to_table(arrow_table, table)
+    except Exception as exc:
+        # Full-replace writers (dbt) should not be blocked by legacy column types
+        # after source remaps (e.g. game_date string → date).
+        from pyiceberg.exceptions import ValidationError
+
+        if not isinstance(exc, ValidationError) and "Cannot change column type" not in str(
+            exc
+        ):
+            raise
+        log.warning(
+            "Incompatible Iceberg schema for %s (%s); dropping and recreating",
+            identifier,
+            exc,
+        )
+        catalog.drop_table(identifier)
+        table = _ensure_table(
+            catalog,
+            namespace,
+            table_name,
+            arrow_table.schema,
+            location,
+            partition_cols=partition_by,
+        )
+        aligned = arrow_table
     _overwrite(table, aligned, AlwaysTrue())
     return aligned.num_rows
